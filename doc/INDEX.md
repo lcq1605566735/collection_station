@@ -160,6 +160,8 @@ REQ-027 把素材库改成「一页看到更多素材」：每页 9 → 24 条�
 
 2026-12-28 · 安全整改 · REQ-002 · 上传私有仓库前脱敏：初始超级管理员口令改为只从环境变量 `SEED_ADMIN_PASSWORD` 读取，代码、测试与文档不再写死任何口令（测试口令运行时随机生成）；本地 `backend/.env` 补该变量，保持现有管理员登录口令不变。
 
+2026-12-28 · 安全整改 · REQ-001 · 更换生产超级管理员口令与 `JWT_SECRET`（新值只写入本机 `backend/.env`，不入库、不回显）；`JWT_SECRET` 去掉默认值，未配置时签发与校验登录令牌直接报错，测试改用运行时随机密钥；重启 8000 后原登录会话失效，需用新口令重新登录。
+
 历史登记保留当时的实现与验收事实；西瓜视频已由 REQ-015 移除，旧条目中的渠道数量、请求与生产核验不代表当前支持范围或本轮生产操作。
 
 REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未交付的居中方案不在历史已验证范围内。
@@ -384,3 +386,6 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-28 | 修改 | `backend/app/core/config.py` `backend/app/seeds/users.py` | 初始超级管理员口令改为读环境变量 `SEED_ADMIN_PASSWORD`，代码不再写死口令；缺失且需要新建管理员时初始化报错 | REQ-002 |
 | 2026-12-28 | 修改 | `backend/tests/conftest.py` `backend/tests/demo_data.py` `backend/tests/test_users.py` | 测试口令改为运行时随机生成并注入环境变量，仓库内不留口令值 | REQ-002 |
 | 2026-12-28 | 修改 | `backend/.env.example` `doc/requirements/REQ-001.md` `doc/tech/database.md` `doc/structure/backend.md` `doc/tech/decisions/ADR-001.md` | 模板新增 `SEED_ADMIN_PASSWORD`；文档不再回显口令并补该变量说明 | REQ-001 REQ-002 |
+| 2026-12-28 | 修改 | `backend/app/core/config.py` `backend/app/core/security.py` | `JWT_SECRET` 去掉默认值，未配置时签发与校验登录令牌直接报错 | REQ-001 |
+| 2026-12-28 | 修改 | `backend/tests/conftest.py` `backend/.env.example` | 测试 JWT 签名密钥改为运行时随机生成；模板不再提供占位密钥 | REQ-001 |
+| 2026-12-28 | 运维 | 生产库 `users` 与 `backend/.env` | 更换超级管理员口令与 `JWT_SECRET`（新值只写入本机 `.env`，不入库、不回显）；重启 8000 后原登录会话失效 | REQ-001 REQ-002 |

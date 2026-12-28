@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     )
 
     DATABASE_URL: str = "sqlite+pysqlite:///./glint_dev.db"
-    # @doc ADR-001 密钥与凭证：生产必须用环境变量覆盖默认值
-    JWT_SECRET: str = "glint-dev-secret-change-me-0123456789"
+    # @doc ADR-001 密钥与凭证：签名密钥不设默认值，未配置时签发与校验令牌直接报错
+    JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 60 * 24 * 7
     TIKHUB_API_KEY: str = ""

@@ -14,9 +14,9 @@ REQ-031：MaterialVideo 独立关联视频，xhs_note 的 _video_url 与 safe_vi
 | `backend/.env.example` | 环境变量样例 | - | 配置 | REQ-001 |
 | `backend/.env` | 本地实际配置，含密钥，不提交版本库；环境变量优先级高于本文件 | - | 本地配置 环境变量 | REQ-001 |
 | `backend/app/main.py` | 应用入口、路由注册、静态托管、启动建表与初始化 | `create_app()` | 入口 静态托管 | REQ-001 |
-| `backend/app/core/config.py` | 环境变量与默认值，含 `MODEL_KEY_SECRET`、每关键词请求预算 `COLLECT_MAX_PAGES`（默认 20，1–100）、初始管理员口令 `SEED_ADMIN_PASSWORD`（默认空，不写死口令） | `Settings` | 配置 费用预算 | REQ-001 REQ-002 REQ-005 BUG-007 |
+| `backend/app/core/config.py` | 环境变量与默认值，含 `MODEL_KEY_SECRET`、每关键词请求预算 `COLLECT_MAX_PAGES`（默认 20，1–100）、初始管理员口令 `SEED_ADMIN_PASSWORD`（默认空，不写死口令）、签名密钥 `JWT_SECRET`（默认空，缺失时令牌签发与校验报错） | `Settings` | 配置 费用预算 | REQ-001 REQ-002 REQ-005 BUG-007 |
 | `backend/app/core/db.py` | 引擎、会话、基类、UTC 时间 | `Base` `engine` `SessionLocal` `get_db` `utcnow` | 数据库 会话 | REQ-001 |
-| `backend/app/core/security.py` | 口令哈希、JWT、API Key 生成与校验、模型密钥加解密 | `hash_password` `verify_password` `create_token` `decode_token` `generate_api_key` `hash_api_key` `encrypt_secret` `decrypt_secret` | 鉴权 口令 token 密钥加密 | REQ-001 REQ-005 |
+| `backend/app/core/security.py` | 口令哈希、JWT、API Key 生成与校验、模型密钥加解密；未配置 `JWT_SECRET` 或 `MODEL_KEY_SECRET` 时直接报错，不降级 | `hash_password` `verify_password` `create_token` `decode_token` `generate_api_key` `hash_api_key` `encrypt_secret` `decrypt_secret` | 鉴权 口令 token 密钥加密 | REQ-001 REQ-005 |
 | `backend/app/core/deps.py` | 当前用户、权限校验、API Key 校验 | `get_current_user` `require_perm` `require_api_key` | 权限 鉴权 | REQ-001 |
 | `backend/app/core/responses.py` | 内部与对外包络、错误码 | `ok` `page` `fail` `open_page` | 包络 错误码 | REQ-001 |
 | `backend/app/core/search_catalog.py` | 六渠道目录、条件与探测参数；可选能力仅 article、微信非文章拒绝、知乎 Filter 提示；保留通用 numberrange | `CONDITIONS` `CONTENT_TYPES` `CHANNELS` `channel_ids` `content_type_options` `condition_specs` `validate_conds` | 渠道目录 查询条件 能力拒绝 | REQ-008 REQ-012 REQ-014 REQ-015 REQ-020 |

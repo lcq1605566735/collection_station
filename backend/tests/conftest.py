@@ -9,7 +9,7 @@ from cryptography.fernet import Fernet
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ["TIKHUB_API_KEY"] = "tk-test-offline"
 os.environ["COLLECT_MAX_PAGES"] = "20"
-os.environ.setdefault("JWT_SECRET", "glint-test-secret-0123456789abcdef")
+os.environ.setdefault("JWT_SECRET", secrets.token_urlsafe(32))  # 运行时随机，仓库内不留签名密钥
 # @doc REQ-005：测试用独立 Fernet 密钥，进程内加解密一致，不依赖 backend/.env
 os.environ["MODEL_KEY_SECRET"] = Fernet.generate_key().decode()
 # @doc REQ-002：测试口令运行时随机生成并注入，仓库里不写死任何口令

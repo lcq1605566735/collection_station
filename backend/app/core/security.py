@@ -32,18 +32,25 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), digest_hex)
 
 
+def _jwt_secret() -> str:
+    # @doc REQ-001 鉴权：未配置签名密钥不做降级，签发与校验都直接报错
+    if not settings.JWT_SECRET:
+        raise RuntimeError("未配置 JWT_SECRET，无法签发或校验登录令牌")
+    return settings.JWT_SECRET
+
+
 def create_token(payload: dict[str, Any], expires_minutes: int | None = None) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(minutes=expires_minutes or settings.JWT_EXPIRE_MINUTES)
     return jwt.encode(
         {**payload, "iat": now, "exp": expire},
-        settings.JWT_SECRET,
+        _jwt_secret(),
         algorithm=settings.JWT_ALGORITHM,
     )
 
 
 def decode_token(token: str) -> dict[str, Any]:
-    return jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+    return jwt.decode(token, _jwt_secret(), algorithms=[settings.JWT_ALGORITHM])
 
 
 def generate_api_key() -> str:
