@@ -55,8 +55,41 @@ async function loadCollect() {
     const avail = collectChannelTools(cs);
     cs.toolId = avail.length ? String(avail[0].id) : '';
   }
+  /* @doc BUG-011：回到向导时把已创建批次刷成最新状态，执行中的继续轮询 */
+  await collectRefreshCreated();
+  collectSchedulePoll();
 }
 ROUTE_LOADERS.collect = loadCollect;
+
+let collectPollTimer = null;
+
+/* 静默刷新已创建批次；查询失败保留上次状态 */
+async function collectRefreshCreated() {
+  const cs = collectState();
+  const created = cs.created;
+  if (!created || !state.user || !can('batch.view')) return false;
+  try {
+    const fresh = await API.get(`/collect/batches/${created.id}`, undefined, { silent: true });
+    if (fresh && String(fresh.id) === String(created.id)) cs.created = { ...created, ...fresh };
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* 执行中的批次每 5 秒刷新一次；离开页面、无权限、已结束或查询失败时不轮询 */
+function collectSchedulePoll() {
+  clearTimeout(collectPollTimer);
+  const cs = collectState();
+  if (currentRoute() !== 'collect' || !state.user || !cs.created) return;
+  if (cs.created.status !== 'running' || !can('batch.view')) return;
+  collectPollTimer = setTimeout(async () => {
+    if (currentRoute() !== 'collect' || !state.user) return;
+    if (!await collectRefreshCreated()) return;
+    if (currentRoute() === 'collect') renderPage();
+    collectSchedulePoll();
+  }, 5000);
+}
 
 function collectChannelTools(cs) {
   return cs.tools.filter((t) => t.platform === cs.channel && t.enabled);
@@ -188,7 +221,7 @@ function collectView() {
   const toolOpts = tools.length
     ? tools.map((t) => `<option value="${t.id}"${String(t.id) === String(cs.toolId) ? ' selected' : ''}>${esc(t.name)}</option>`).join('')
     : `<option value="">${cs.channel ? '该渠道暂无已启用的工具' : '请先选择渠道'}</option>`;
-  const channelHint = custom ? '数据源为本机采集服务，账号在采集服务里维护。' : channel
+  const channelHint = custom ? '数据源为第三方小红书网关，账号由网关随机选择。' : channel
     ? `接口：${esc(channel.endpoint)} · 翻页：${esc(channel.pagination)}`
     : '选择渠道后显示接口与翻页方式';
 
@@ -208,10 +241,11 @@ function collectView() {
         <div class="sb-row"><span class="k">采集工具</span><span class="v">${esc(created.toolName)}</span></div>
         <div class="sb-row"><span class="k">内容类型</span><span class="v">${typeLabel(created.type)}（由工具决定）</span></div>
         <div class="sb-row"><span class="k">条数上限</span><span class="v">${fmt(created.total)} 条</span></div>
+        <div class="sb-row"><span class="k">已采集</span><span class="v">${fmt(created.collected || 0)} / ${fmt(created.total)} 条</span></div>
         <div class="sb-row"><span class="k">发起人</span><span class="v">${esc(created.owner)}</span></div>
       </div>
     </div>
-    <p class="tool-note" style="margin-top:12px">批次已创建并立即在后台采集，进度与结果可在「采集批次」查看。</p>
+    <p class="tool-note" style="margin-top:12px">${created.status === 'running' ? '批次正在后台采集，进度与结果可在「采集批次」查看。' : '批次已结束，进度与结果可在「采集批次」查看。'}</p>
   </section>` : '';
 
   return `${head}${createdHtml}
@@ -376,6 +410,7 @@ Object.assign(H, {
       else location.hash = '#/batches';
       return;
     }
+    collectSchedulePoll();
     if (currentRoute() === 'collect') renderPage();
   },
   'collect-reset': () => {
@@ -383,6 +418,7 @@ Object.assign(H, {
     cs.name = '';
     cs.limit = 20;
     cs.created = null;
+    collectSchedulePoll();
     matchRulesSet('collect', []);
     collectApplyDefaults(cs);
     renderPage();

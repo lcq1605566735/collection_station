@@ -88,6 +88,7 @@ REQ-035 把自定义小红书工具从「本机 `xhs_im_console` + 本机 cookie
 | BUG-008 | 批量丢弃确认无效与结果无反馈 | 已验证（已实测缺陷已修复并回归；用户反馈的「点确认完全不发请求」未复现；丢弃入口与计数已被 REQ-024 取代） | `doc/bugs/BUG-008.md` |
 | BUG-009 | AI 超时与模型返回结构异常不重试 | 已验证 | `doc/bugs/BUG-009.md` |
 | BUG-010 | 小红书自定义采集不可用：本机采集服务未运行且账号 Cookie 已过期 | 已修复（改接第三方网关，2026-12-29 真实校验通过；上游偶发 503/429 未解决） | `doc/bugs/BUG-010.md` |
+| BUG-011 | 新建采集「批次已创建」面板状态不刷新，采集完成后仍显示进行中 | 已修复（2026-12-29 离线桩验证 5 项通过；未做带登录令牌的真实页面验收） | `doc/bugs/BUG-011.md` |
 
 ## 技术文档
 
@@ -403,3 +404,6 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-29 | 修改 | `backend/app/core/worker.py` `backend/app/routers/tools.py` `backend/app/routers/collect.py` `backend/app/seeds/tools.py` `assets/js/manage.js` | 调用签名去掉账号 ID；自定义工具配置只留 `baseUrl`、不再存密钥；批次 endpoint 文案与种子说明改为第三方网关；前端去掉账号 ID 与 API Key 输入 | REQ-035 |
 | 2026-12-29 | 修改 | `backend/tests/test_xhs_custom.py` `backend/tests/test_tools.py` `backend/tests/test_worker.py` | 按新接口重写与同步自定义工具用例 | REQ-035 |
 | 2026-12-29 | 验收 | `doc/requirements/REQ-035.md` `doc/bugs/BUG-010.md` | 全量 618 passed、7 skipped；真实网关 1 页搜索 20 条、1 条详情、`POST /api/v1/tools/12/test` 返回 ok；未建生产批次、未写审核数据；上游偶发 503/429 记录为未解决 | REQ-035 BUG-010 |
+| 2026-12-29 | 新增 | `doc/bugs/BUG-011.md` | 新建采集「批次已创建」面板用创建时快照渲染、不刷新也不轮询，采集完成后仍显示进行中；自定义工具提示仍写本机采集服务 | BUG-011 |
+| 2026-12-29 | 修改 | `assets/js/collect.js` | 进入页面静默刷新已创建批次、`running` 时每 5 秒轮询、面板补「已采集 / 上限」行并按状态区分文案、无 `batch.view` 权限或查询失败时不请求；修正自定义工具渠道提示 | BUG-011 |
+| 2026-12-29 | 验收 | `doc/bugs/BUG-011.md` `doc/structure/collect.md` `doc/structure/_index.md` | `node --check` 通过；离线桩加载真实脚本 5 项通过（刷新、轮询与停止、无权限、失败不重试、面板文案）；未做带登录令牌的真实页面验收 | BUG-011 |
