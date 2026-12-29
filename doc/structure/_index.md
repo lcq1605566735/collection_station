@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 功能到文件反向索引
 
-最后核对时间：2026-12-28
+最后核对时间：2026-12-29
 
 修 bug 与改功能的第一入口。覆盖所有用户可感知的功能。
 
@@ -21,7 +21,7 @@
 | 采集批次：列表、详情、已采/上限、停止原因与计数、历史 NULL、暂停与继续、失败批次二次确认删除、跳转审核 | `assets/js/manage.js` | `assets/js/api.js` `assets/styles.css` `backend/app/routers/collect.py` | REQ-013、BUG-007、REQ-021 |
 | 安全独立新窗口（单次 `window.open`、尺寸/位置请求参数）、手动新标签退路与非阻塞提示、完整图片查看器、独立阅读栈/分层关闭、URL 校验与互动指标 | `assets/js/core.js` | `assets/js/library.js` `assets/js/review.js` `assets/styles.css` | REQ-016、REQ-018、REQ-019 |
 | 原文图标 16px/长链接换行、审核分段栏限宽换行与四档视口防溢出 | `assets/styles.css` | `assets/js/library.js` `assets/js/review.js` | REQ-016 |
-| 工具管理：绑定渠道与采集内容类型、自定义小红书密钥（REQ-014） | `assets/js/manage.js` | `assets/js/collect.js` | REQ-008 |
+| 工具管理：绑定渠道与采集内容类型；自定义小红书工具只配网关地址、测试连接探测第三方网关（REQ-035） | `assets/js/manage.js` | `assets/js/collect.js` | REQ-008、REQ-035 |
 | 用户与权限：列表、添加、修改、删除、角色、启用停用 | `assets/js/manage.js` | `assets/data.js` | REQ-002 |
 | 模型管理：模型卡片与配置抽屉、独立的 AI 初筛系统提示词配置块（读取/编辑/保存/恢复默认，与切换模型互不影响） | `assets/js/models_apis.js` | `assets/js/core.js` `assets/data.js` `backend/app/routers/models.py` `backend/app/core/screening.py` | REQ-009、REQ-022 |
 | 开放 API 与 Key | `assets/js/models_apis.js` | `assets/data.js` | - |
@@ -34,7 +34,8 @@
 | 后端：登录与当前用户 | `backend/app/routers/auth.py` | `backend/app/core/security.py` `backend/app/core/deps.py` | REQ-001 |
 | 后端：概览与元数据 | `backend/app/routers/dashboard.py` `backend/app/routers/meta.py` | `backend/app/models/` | REQ-001 |
 | 后端：素材统一序列化 _material_out，出参带审核来源与 coverUrl，无迁移 | `backend/app/routers/materials.py` | `backend/app/models/material.py` `backend/tests/test_materials.py` | REQ-001、REQ-013、REQ-018 |
-| 后端：工具管理 | `backend/app/routers/tools.py` | `backend/app/models/tool.py` `backend/app/core/search_catalog.py` `backend/app/core/tikhub.py` `backend/app/seeds/` | REQ-001、REQ-008、REQ-012 |
+| 后端：工具管理 | `backend/app/routers/tools.py` | `backend/app/models/tool.py` `backend/app/core/search_catalog.py` `backend/app/core/tikhub.py` `backend/app/seeds/` | REQ-001、REQ-008、REQ-012、REQ-035 |
+| 后端：自定义小红书改接第三方网关搜索与详情、鉴权探测测试连接 | `backend/app/core/xhs_custom.py` | `backend/app/core/config.py` `backend/app/core/worker.py` `backend/app/routers/tools.py` `backend/app/routers/collect.py` `backend/app/seeds/tools.py` `backend/tests/test_xhs_custom.py` | REQ-035、BUG-010 |
 | 后端：新建采集缺省 100 且不设 200 硬限制、批次列表/详情与暂停继续响应、诊断白名单及历史 NULL 兼容、评论工具建批与评论批次续采 400 拒绝、失败批次删除（连带任务与审核项、保留已入库素材） | `backend/app/routers/collect.py` | `backend/app/core/search_catalog.py` `backend/app/models/batch.py` `backend/app/models/job.py` `backend/app/models/review.py` `backend/app/models/material.py` `backend/tests/test_collect.py` `backend/tests/test_presets.py` `backend/tests/test_collector_stability.py` | REQ-008、REQ-013、BUG-007、REQ-017、REQ-020、REQ-021 |
 | 后端：条件预设；REQ-025 起 `filters.limit` 存每次采集条数（1–200，新建缺省 20），执行预设默认带出且不写入批次 `filters` | `backend/app/routers/presets.py` | `backend/app/models/preset.py` `backend/app/routers/collect.py` | REQ-013、REQ-025 |
 | 后端：关键词与分类的增删改查、分类树与完整路径、同级重名与成环校验、删除引用校验、应用层模糊筛选、采集关键词联想 | `backend/app/routers/keywords.py` | `backend/app/models/keyword.py` `backend/app/core/match_rules.py` `backend/tests/test_keywords.py` | REQ-033 |

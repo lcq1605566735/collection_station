@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 60 * 24 * 7
     TIKHUB_API_KEY: str = ""
+    # @doc REQ-035：第三方小红书网关凭据，只从环境变量读取，不入库、不回显
+    XHS_API_KEY: str = ""
     COLLECT_MAX_PAGES: int = Field(default=20, ge=1, le=100)
     # @doc REQ-005：模型密钥的 Fernet 密钥（32 字节 urlsafe base64），未配置时加解密直接报错
     MODEL_KEY_SECRET: str = ""

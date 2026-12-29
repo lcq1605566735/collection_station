@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 技术总览
 
-最后更新：2026-12-28
+最后更新：2026-12-29
 
 ## 技术栈
 
@@ -44,9 +44,11 @@
 | 前端接口层 | `assets/js/api.js`：统一请求、token、错误提示 | 后端路由 | 所有页面 |
 | 后端核心 | 配置、数据库会话、鉴权、包络 | MySQL | 所有路由 |
 | 后端路由 | auth、dashboard、meta、materials、tools、models、api_keys、open_api、users | 后端核心 | 前端与外部调用方 |
-| 后端采集执行 | `collector.py` 统一参数与六渠道解析，`worker.py` 分页、赞评转筛选、匹配规则过滤（`match_rules.py`，REQ-032）、去重、落审核库、AI 初筛（xhs_custom 走本机采集服务，见 `xhs_custom.py`） | 渠道目录、TikHub、数据库 | 批次与预设执行；REQ-013、REQ-014、REQ-032 |
+| 后端采集执行 | `collector.py` 统一参数与六渠道解析，`worker.py` 分页、赞评转筛选、匹配规则过滤（`match_rules.py`，REQ-032）、去重、落审核库、AI 初筛（xhs_custom 直连第三方小红书网关，见 `xhs_custom.py`） | 渠道目录、TikHub、数据库 | 批次与预设执行；REQ-013、REQ-014、REQ-032、REQ-035 |
 
 采集适配约定（REQ-014）：xhs / wx 复用渠道目录 `probe` 作为首页默认参数，用户筛选覆盖默认值，分页状态最后覆盖。小红书分页元数据取外层 `data`；公众号使用 `business_type=article`、`raw=false` 的精简文章响应，原样透传 cursor 与 offset。执行器以 `has_more` 决定翻页，非内容卡片页不提前结束；保留每关键词最多 20 页与目标数量限制。
+
+自定义小红书改接第三方网关（REQ-035，2026-12-29）：`xhs_custom.py` 不再请求本机 `xhs_im_console`，改为 `POST /api/xhs/search/notes` 与 `POST /api/xhs/notes/detail`，凭据取环境变量 `XHS_API_KEY`、请求不传 `account_id`；搜索层只有点赞数，所以仅「类型 + 点赞阈值」达标的笔记取详情，评论、转发与发布时间在详情回来后判定；翻页 4 秒、详情 2 秒，仅风控拦截降频重试一次；测试连接改探测网关首页频道接口。默认地址 `https://internal-api.retens.cn`，工具配置只保留可选 `baseUrl`。
 
 采集诊断修复（BUG-007）：抖音 has_more 兼容布尔/数字/字符串 0、1，不再依赖解析条目非空；支持包装与直接视频对象，明显异常结构报解析错误。执行器对 has_more=true 的后续页检查分页位置重复/循环，抖音要求数值游标向前推进；搜索会话参数变化不能绕过游标保护。
 

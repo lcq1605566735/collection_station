@@ -565,6 +565,7 @@ REQ-024 验证（2026-12-22）：定向 `tests/test_review.py` 43 passed，全�
 - 未配置 `TIKHUB_API_KEY` 时不发请求，返回「未配置」；没有可用搜索端点返回 400「该工具未配置搜索端点」
 - 只回写 `status`、`success`、`lastRun`，不落库任何采集数据；密钥不出现在响应与提示文案里，上游错误信息截断到 120 字
 - REQ-014 补探测默认参数：小红书 `page=1`、`sort_type=general`、`note_type=不限`、`time_filter=不限`、`source=explore_feed`、`ai_mode=0`；公众号 `business_type=article`、`sort=0`、`publish_time=0`、`offset=0`、`cursor=null`、`raw=false`。两渠道采集首页复用同一组默认值，端点不变；解析分页见 `doc/tech/tikhub.md`。
+- REQ-035 自定义小红书工具（`kind=xhs_custom`）改为鉴权探测第三方网关 `GET {config.baseUrl 或 https://internal-api.retens.cn}/api/xhs/home/channels`，请求头 `Authorization: Bearer {XHS_API_KEY}`，不带 `account_id`；HTTP 200 且 `success=true` → `status=ok`、`success=100`、刷新 `lastRun`，消息带本次随机采集账号与频道数；失败按网关错误码给原因并置 `down`、`success=0`；未配置 `XHS_API_KEY` 时不发请求，返回「未配置」。只回写 `status`、`success`、`lastRun`，不取回任何账号凭据；自定义工具配置只保留可选 `baseUrl`，不再保存 API Key 与账号 ID，出参 `config` 只回显 `baseUrl`。
 
 ### 模型
 

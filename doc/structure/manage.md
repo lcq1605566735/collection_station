@@ -1,9 +1,9 @@
 # GLINT 拾光采集台 模块文件清单
 
-REQ-014：`assets/js/manage.js` 的 toolConfigDrawer、tool-save 为 xhs_custom 单独显示密码输入，留空保持原值。
+REQ-035：`assets/js/manage.js` 的 toolConfigDrawer、tool-save 对 xhs_custom 只保留网关地址输入，去掉账号 ID 与 API Key 输入，卡片文案改为第三方网关；测试连接提示仍以服务端探测结果为准。
 
 模块：批次、工具、用户（manage）
-最后核对时间：2026-12-16
+最后核对时间：2026-12-29
 
 | 路径 | 职责 | 关键方法 | 关键词 | 关联 ID |
 |------|------|----------|--------|---------|

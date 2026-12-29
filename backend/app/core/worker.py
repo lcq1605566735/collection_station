@@ -279,12 +279,11 @@ def _collect(db: Session, batch: CollectBatch, job: CollectJob) -> str:
                 _count(diagnostics, entry, "requestedPages")
                 _save_diagnostics(db, job, diagnostics)
             if custom:
-                # @doc REQ-014：自定义工具走本机采集服务，账号由该服务维护
+                # @doc REQ-035：自定义工具直连第三方网关，账号由网关随机挑选
                 try:
                     page = xhs_custom.search_page(
                         custom_base, conds, state,
                         batch.filters if isinstance(batch.filters, dict) else {},
-                        str(config.get("accountId") or "").strip(),
                     )
                 except xhs_custom.CustomError as exc:
                     entry["stopReason"] = "upstream_error"

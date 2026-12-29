@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 复用清单
 
-最后更新：2026-12-28
+最后更新：2026-12-29
 
 新增同类实现前必须先查本表。表内已有的能力禁止重复造轮子，确需新建时在决策记录中说明理由。
 
@@ -69,7 +69,8 @@
 | `backend/app/routers/keywords.py` | 关键词与分类 CRUD、分类树与完整路径、列表筛选分页、采集关键词联想 | `list_keywords` `list_categories` `suggest_keywords` `_category_items()` `_tree()` `_descendants()` `_matches()` | 模糊匹配在应用层做包含匹配，不用 SQL `LIKE`；读 `collect.view`、写 `collect.run`；同父重名、同分类关键词唯一、成环与删除引用都在应用层校验 | REQ-033 |
 | `backend/app/core/collector.py` | 六渠道解析、字段归一化、分页、请求与链接摘要 | `CollectItem`、`PageResult`、`build_params`、`fetch_payload`、`parse_page`、`_parse_douyin`、`strip_html`、`url_hash` | 抖音显式 0/1 标记兼容布尔/数字/字符串，支持包装与直接对象，非内容页不直接结束、异常结构报错；xhs 外层分页、wx 精简文章和通用能力保留，不自动请求详情 | REQ-013、REQ-014、REQ-015、BUG-007 |
 | `backend/app/core/worker.py` | 批次翻页、过滤、去重、诊断、初筛与暂停续采 | `run_batch` `_collect` `_insert_item` `_count` `_save_diagnostics` `_cursor_key` `_pause_job` `_finalize` | has_more 与游标推进/循环保护；各关键词独立预算，暂停继续不重置；异常/预算/停滞明确 partial_done/failed，暂停不结单；新任务写入及继续由隔离测试验证 | REQ-013、REQ-014、BUG-007 |
-| `backend/app/core/config.py` | 有界采集页预算 | `Settings.COLLECT_MAX_PAGES` | 默认 20，范围 1–100；首次执行快照到 diagnostics.pageLimit，不提高生产默认预算 | BUG-007 |
+| `backend/app/core/config.py` | 有界采集页预算与第三方小红书网关凭据 | `Settings.COLLECT_MAX_PAGES`、`Settings.XHS_API_KEY` | 页预算默认 20，范围 1–100，首次执行快照到 diagnostics.pageLimit，不提高生产默认预算；`XHS_API_KEY` 只从环境变量读取，不入库、不回显 | BUG-007、REQ-035 |
+| `backend/app/core/xhs_custom.py` | 第三方小红书网关的搜索、笔记详情与连通性探测 | `search_page(base_url, conds, state, thresholds)` `check_service(config)` `count(value)` `_request()` | 凭据只读 `Settings.XHS_API_KEY`，请求不传 `account_id`；搜索层只有点赞数，评论与转发阈值在详情回来后判定；仅 `upstream_risk_control` 降频重试一次；未配置凭据时不发请求 | REQ-035 |
 | `backend/app/models/job.py` | 诊断 JSON 与续采检查点持久化 | `CollectJob`、`diagnostics` | 生产列已由主代理迁移；历史 SQL NULL 不回填，更新时替换 JSON 对象，不保存上游原始响应或鉴权头 | BUG-007 |
 | `backend/app/routers/collect.py` | 列表/详情诊断白名单与历史兼容 | `diagnostics_out` `batch_out` | 不返回内部 state/seenCursors/错误细节；读取不回填，列表批量查子任务；batch.total 是上限，job.total 是累计处理次数 | BUG-007 |
 | `backend/app/core/viral.py` | 页面与开放 API 共用笔记入库 | `import_note` | 按笔记 ID 去重，复用素材，封面与正文分离 | REQ-031 |

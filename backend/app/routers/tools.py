@@ -13,7 +13,6 @@ from app.core.db import get_db, utcnow
 from app.core.deps import require_perm
 from app.core.responses import fail, ok
 from app.core import xhs_custom
-from app.core.security import encrypt_secret
 from app.core.tikhub import probe_search
 from app.models.platform import Platform
 from app.models.tool import Tool
@@ -33,7 +32,6 @@ CONFIG_DEFAULTS: dict = {
 
 class ToolConfigIn(BaseModel):
     baseUrl: str | None = None
-    accountId: str | None = None
     key: str | None = None
     limit: int | None = None
     concurrency: int | None = None
@@ -78,10 +76,8 @@ def _tool_out(tool: Tool) -> dict:
         "lastRun": _iso(tool.last_run),
         "enabled": tool.enabled,
         "note": tool.note,
-        # @doc REQ-014：自定义工具只回显服务地址、账号与密钥掩码，密文不出库
-        "config": ({"baseUrl": (tool.config or {}).get("baseUrl") or "",
-                    "accountId": (tool.config or {}).get("accountId") or "",
-                    "key": "********" if (tool.config or {}).get("encryptedKey") else ""}
+        # @doc REQ-035：自定义工具只回显网关地址，凭据取环境变量、不入库
+        "config": ({"baseUrl": (tool.config or {}).get("baseUrl") or ""}
                    if tool.kind == "xhs_custom" else dict(tool.config or {})),
     }
 
@@ -174,17 +170,8 @@ def update_tool(
         if body.platform not in (None, 'xhs') or body.contentType not in (None, 'article'):
             fail('自定义工具仅支持小红书笔记', status=400)
         config = dict(tool.config or {})
-        if body.config is not None:
-            for field in ("baseUrl", "accountId"):
-                value = getattr(body.config, field)
-                if value is not None:
-                    config[field] = value.strip()
-            key = (body.config.key or '').strip()
-            if key and key != '********':
-                try:
-                    config['encryptedKey'] = encrypt_secret(key)
-                except (RuntimeError, ValueError):
-                    fail('请先配置有效的 MODEL_KEY_SECRET', status=503)
+        if body.config is not None and body.config.baseUrl is not None:
+            config["baseUrl"] = body.config.baseUrl.strip()
         tool.config = config
         db.commit()
         db.refresh(tool)
@@ -236,16 +223,8 @@ def test_tool(
 ) -> dict:
     tool = _get_tool(db, tool_id)
     if tool.kind == 'xhs_custom':
-        # @doc REQ-014：只探测本机采集服务与账号是否可用，不取回任何登录凭据
-        config = dict(tool.config or {})
-        try:
-            message, status = xhs_custom.check_service(config)
-        except xhs_custom.CustomError as exc:
-            tool.status = "down"
-            tool.success = 0
-            db.commit()
-            db.refresh(tool)
-            return ok(_tool_out(tool), str(exc))
+        # @doc REQ-035：只探测第三方网关凭据与采集账号可用性，不取回任何登录凭据
+        message, status = xhs_custom.check_service(dict(tool.config or {}))
         tool.status = status
         tool.success = 100 if status == "ok" else 0
         if status == "ok":

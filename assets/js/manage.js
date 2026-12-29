@@ -3,7 +3,7 @@
    ========================================================= */
 
 /* ---------------- 工具管理 ---------------- */
-/* @doc REQ-014：自定义工具由系统预置，手动新增仍为 api */
+/* @doc REQ-035：自定义工具由系统预置、直连第三方网关，手动新增仍为 api */
 const TOOL_KIND = {
   api: { label: '关键词列表查询接口', icon: 'api' },
   xhs_custom: { label: '自定义', icon: 'wrench' }
@@ -95,7 +95,7 @@ function toolsView() {
         <div><dt>调用量</dt><dd>${esc(t.calls)}</dd></div>
         <div><dt>最近运行</dt><dd>${t.lastRun ? fmtFull(t.lastRun) : '尚未运行'}</dd></div>
       </dl>
-      <p class="tool-note">${t.kind === 'xhs_custom' ? '数据源为本机采集服务，账号在采集服务里维护。' : esc(t.note)}</p>
+      <p class="tool-note">${t.kind === 'xhs_custom' ? '数据源为第三方小红书网关，账号由网关随机选择。' : esc(t.note)}</p>
       <div class="tool-foot">
         <button class="btn btn-sm" data-act="tool-test" data-id="${t.id}">${icon('refresh')} 测试连接</button>
         <button class="btn btn-sm btn-ghost" data-act="tool-config" data-id="${t.id}">${icon('edit')} 配置</button>
@@ -131,19 +131,11 @@ async function toolConfigDrawer(id) {
     ${custom ? `
     <div class="field"><label for="tc-platform">绑定渠道</label><input class="input" id="tc-platform" value="${esc(platformOf(t.platform).name)}" disabled></div>
     <div class="field"><label for="tc-type">采集内容类型</label><input class="input" id="tc-type" value="${esc(typeLabel(t.contentType))}" disabled></div>
-    <div class="field full"><label for="tc-base">服务地址</label>
-      <input class="input" id="tc-base" value="${esc(cfg.baseUrl)}" placeholder="http://127.0.0.1:8765">
-      <span class="hint">留空按默认地址请求</span>
+    <div class="field full"><label for="tc-base">网关地址</label>
+      <input class="input" id="tc-base" value="${esc(cfg.baseUrl)}" placeholder="https://internal-api.retens.cn">
+      <span class="hint">留空按默认第三方网关地址请求</span>
     </div>
-    <div class="field full"><label for="tc-account">账号 ID</label>
-      <input class="input" id="tc-account" value="${esc(cfg.accountId)}">
-      <span class="hint">可留空，留空用本地服务的当前账号</span>
-    </div>
-    <div class="field full"><label for="tc-key">API Key</label>
-      <input class="input" type="password" id="tc-key" autocomplete="new-password" placeholder="${cfg.key ? '••••••••' : ''}">
-      <span class="hint">留空保留原密钥</span>
-      <span class="hint">预留给后续 Cookie 环节，当前采集不参与。</span>
-    </div>` : `
+    <div class="field full"><span class="hint">凭据取后端环境变量 XHS_API_KEY，账号由网关随机选择，无需在此填写。</span></div>` : `
     <div class="field"><label for="tc-platform">绑定渠道 <span class="req">*</span></label><select class="select" id="tc-platform" data-change="tc-platform">${toolChannelOptions(channels, t.platform)}</select><span class="hint">只列出有关键词列表查询接口的渠道</span></div>
     <div class="field"><label for="tc-type">采集内容类型 <span class="req">*</span></label><select class="select" id="tc-type">${toolTypeOptions(channels, t.platform, t.contentType)}</select><span class="hint">新建采集时不可更改，以工具配置为准</span></div>
     <div class="field full"><label for="tc-endpoint">查询接口</label><input class="input" id="tc-endpoint" value="${esc(toolEndpoint(t, channels))}" disabled><span class="hint">接口由渠道决定，改绑渠道后自动切换</span></div>
@@ -323,13 +315,11 @@ Object.assign(H, {
   'tool-save': async (el) => {
     const id = el.dataset.id;
     const custom = state.tools.some((t) => String(t.id) === id && t.kind === 'xhs_custom');
-    const key = $('#tc-key').value.trim();
     const payload = { config: {} };
     if (custom) {
       payload.config.baseUrl = $('#tc-base').value.trim();
-      payload.config.accountId = $('#tc-account').value.trim();
-      if (key) payload.config.key = key;
     } else {
+      const key = $('#tc-key').value.trim();
       payload.platform = $('#tc-platform').value;
       payload.contentType = $('#tc-type').value;
       if (!payload.platform || !payload.contentType) { toast('请选择绑定渠道与采集内容类型', 'err'); return; }

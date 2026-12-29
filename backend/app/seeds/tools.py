@@ -99,5 +99,5 @@ def run(db: Session) -> None:
     if db.scalar(select(Tool.id).where(Tool.kind == 'xhs_custom')) is None:
         db.add(Tool(name='小红书笔记采集（自定义）', vendor='自定义', kind='xhs_custom',
                     platform='xhs', content_type=DEFAULT_CONTENT_TYPE, status='warn',
-                    note='待接入授权搜索接口', config={}))
+                    note='第三方小红书网关搜索接口，凭据取环境变量 XHS_API_KEY', config={}))
     db.flush()

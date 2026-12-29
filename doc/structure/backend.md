@@ -2,11 +2,13 @@
 
 REQ-014：`seeds/tools.py` 注册 xhs_custom；`routers/tools.py` update_tool 加密、_tool_out 脱敏；`routers/collect.py` EngagementFilters 校验，launch_batch 拦截未接入工具；`routers/presets.py` _pick_tool 只选 API；`core/worker.py` _passes_filter 支持赞评转。`core/xhs_custom.py` 提供 search_page、check_service、count，对接本机采集服务。`core/collector.py` 的 CollectItem 新增 original_url，`core/worker.py` 的 _insert_item 按它入库、按 url 去重，命中已有记录时调 _refresh_token_url 刷新 token 链接。回归：test_xhs_custom、test_tools、test_collect、test_worker。
 
+REQ-035：`core/xhs_custom.py` 改接第三方小红书网关（`POST /api/xhs/search/notes`、`POST /api/xhs/notes/detail`、`GET /api/xhs/home/channels`），新增 `_request`（Bearer + 错误码映射）、`_to_item`、`_detail`、`_apply_detail`，`search_page` 去掉账号 ID 参数、页上限 50、仅类型与点赞达标取详情、`check_service` 改鉴权探测；`core/config.py` 新增 `XHS_API_KEY`；`routers/tools.py` 自定义工具配置只留 `baseUrl`、`_tool_out` 只回显 `baseUrl`、测试连接不再捕获异常；`core/worker.py` 调用去掉账号 ID；`routers/collect.py` 自定义批次 endpoint 改为 `POST /api/xhs/search/notes`；`seeds/tools.py` 说明改为第三方网关。回归：test_xhs_custom、test_tools、test_worker。
+
 REQ-031 二期：`backend/app/core/breakdown.py` 组织模型拆解与片段；`backend/tests/test_breakdown.py` 离线回归。
 
 REQ-031：MaterialVideo 独立关联视频，xhs_note 的 _video_url 与 safe_video_url 提取校验播放源；video_fields 仅为视频补充 isVideo/videoUrl。`backend/app/core/viral.py` 共享导入；`backend/app/core/xhs_note.py` 笔记查询下载；`backend/tests/test_viral.py`、`backend/tests/test_xhs_note.py` 隔离测试。`backend/app/models/material.py` 的 MaterialMedia 按素材 ID 关联下载图、平台收藏和唯一笔记 ID；`backend/app/routers/materials.py`、`backend/app/routers/open_api.py` 的 import_viral 共用 import_note；`backend/app/routers/api_keys.py` 登记开放端点。回归契约：`backend/tests/test_materials.py`、`backend/tests/test_review.py`、`backend/tests/test_api_keys.py`。
 
-最后核对时间：2026-12-28
+最后核对时间：2026-12-29
 
 | 路径 | 职责 | 关键方法 | 关键词 | 关联 ID |
 |------|------|----------|--------|---------|
@@ -14,7 +16,7 @@ REQ-031：MaterialVideo 独立关联视频，xhs_note 的 _video_url 与 safe_vi
 | `backend/.env.example` | 环境变量样例 | - | 配置 | REQ-001 |
 | `backend/.env` | 本地实际配置，含密钥，不提交版本库；环境变量优先级高于本文件 | - | 本地配置 环境变量 | REQ-001 |
 | `backend/app/main.py` | 应用入口、路由注册、静态托管、启动建表与初始化 | `create_app()` | 入口 静态托管 | REQ-001 |
-| `backend/app/core/config.py` | 环境变量与默认值，含 `MODEL_KEY_SECRET`、每关键词请求预算 `COLLECT_MAX_PAGES`（默认 20，1–100）、初始管理员口令 `SEED_ADMIN_PASSWORD`（默认空，不写死口令）、签名密钥 `JWT_SECRET`（默认空，缺失时令牌签发与校验报错） | `Settings` | 配置 费用预算 | REQ-001 REQ-002 REQ-005 BUG-007 |
+| `backend/app/core/config.py` | 环境变量与默认值，含 `MODEL_KEY_SECRET`、每关键词请求预算 `COLLECT_MAX_PAGES`（默认 20，1–100）、初始管理员口令 `SEED_ADMIN_PASSWORD`（默认空，不写死口令）、签名密钥 `JWT_SECRET`（默认空，缺失时令牌签发与校验报错）、第三方小红书网关凭据 `XHS_API_KEY`（默认空，只从环境变量读取） | `Settings` | 配置 费用预算 | REQ-001 REQ-002 REQ-005 BUG-007 REQ-035 |
 | `backend/app/core/db.py` | 引擎、会话、基类、UTC 时间 | `Base` `engine` `SessionLocal` `get_db` `utcnow` | 数据库 会话 | REQ-001 |
 | `backend/app/core/security.py` | 口令哈希、JWT、API Key 生成与校验、模型密钥加解密；未配置 `JWT_SECRET` 或 `MODEL_KEY_SECRET` 时直接报错，不降级 | `hash_password` `verify_password` `create_token` `decode_token` `generate_api_key` `hash_api_key` `encrypt_secret` `decrypt_secret` | 鉴权 口令 token 密钥加密 | REQ-001 REQ-005 |
 | `backend/app/core/deps.py` | 当前用户、权限校验、API Key 校验 | `get_current_user` `require_perm` `require_api_key` | 权限 鉴权 | REQ-001 |

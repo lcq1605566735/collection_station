@@ -1556,7 +1556,7 @@ def test_custom_xhs_batch_refills_until_target(db, monkeypatch):
     tool = db.scalar(select(Tool).where(Tool.kind == "xhs_custom"))
     batch = _batch(db, total=1, filters={"likes": 10, "comments": 5, "shares": 2})
     batch.platform, batch.tool_id, batch.tool_name = "xhs", tool.id, tool.name
-    batch.endpoint = "GET /api/search/notes"
+    batch.endpoint = "POST /api/xhs/search/notes"
     db.commit()
     pages = []
 
@@ -1571,7 +1571,7 @@ def test_custom_xhs_batch_refills_until_target(db, monkeypatch):
             shares=shares,
         )
 
-    def fake_search(base_url, conds, state, thresholds, account_id):
+    def fake_search(base_url, conds, state, thresholds):
         pages.append(dict(state))
         page = state.get("page", 1)
         if page == 1:
@@ -1610,7 +1610,7 @@ def test_custom_xhs_refreshes_token_url_when_recollected(db, monkeypatch):
     db.add(Material(platform="xhs", content_type="article", title="老笔记", url=old))
     db.commit()
 
-    def fake_search(base_url, conds, state, thresholds, account_id):
+    def fake_search(base_url, conds, state, thresholds):
         item = CollectItem(title="老笔记", url=clean, original_url=f"{clean}?xsec_token=tok-new")
         return PageResult(items=[item], has_more=False, state={"keyword": "露营", "page": 2})
 

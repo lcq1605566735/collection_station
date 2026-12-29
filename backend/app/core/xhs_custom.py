@@ -1,27 +1,32 @@
-"""@doc REQ-014：自定义小红书工具，对接本机 xhs_im_console 的单次查询接口。
+"""@doc REQ-035：自定义小红书工具，直接调用第三方网关的搜索与笔记详情接口。
 
-账号与 Cookie 由使用者在该服务里自行维护，本模块只做搜索、取详情与本地筛选，
-不请求也不保存任何登录凭据。
+凭据只从环境变量 XHS_API_KEY 读取；请求不传 account_id，账号由网关从「采集」分类的
+可用账号里随机挑选，本模块不请求也不保存任何登录凭据。
 """
 
 from __future__ import annotations
 
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 
-from datetime import datetime, timedelta, timezone
-
 from app.core.collector import CollectItem, PageResult
+from app.core.config import settings
 from app.core.db import utcnow
 
-DEFAULT_BASE_URL = "http://127.0.0.1:8765"
-TIMEOUT = 30.0
+DEFAULT_BASE_URL = "https://internal-api.retens.cn"
+SEARCH_PATH = "/api/xhs/search/notes"
+DETAIL_PATH = "/api/xhs/notes/detail"
+CHANNELS_PATH = "/api/xhs/home/channels"
+# 网关读接口自身超时为连接 2s、读取 10s，本端留出余量，避免早于网关断开
+TIMEOUT = httpx.Timeout(connect=5.0, read=20.0, write=10.0, pool=5.0)
 PAGE_INTERVAL = 4.0
 DETAIL_INTERVAL = 2.0
-MAX_PAGE = 100
+RETRY_INTERVAL = 15.0
+MAX_PAGE = 50
 SORTS = {
     "general": 0,
     "time_descending": 1,
@@ -29,12 +34,34 @@ SORTS = {
     "comment_descending": 3,
     "collect_descending": 4,
 }
+NOTE_TYPES = {"视频笔记": 1, "普通笔记": 2}
+NOTE_TIMES = {"一天内": 1, "一周内": 2, "半年内": 3}
 PUBLISH_DAYS = {"一天内": 1, "一周内": 7, "半年内": 183}
+# 文档要求被风控拦截后降低频率重试；只对搜索页重试一次
+RETRY_CODES = ("upstream_risk_control",)
 _COUNT_RE = re.compile(r"\d+(?:\.\d+)?")
+_ERRORS = {
+    "validation_failed": "第三方网关判定请求参数不合法",
+    "unauthorized": "第三方网关凭据缺失或已失效，请检查 XHS_API_KEY",
+    "forbidden": "第三方网关凭据无权访问该接口",
+    "no_account": "第三方网关没有可用的采集账号",
+    "unknown_account": "第三方网关账号不存在",
+    "note_not_found": "笔记不存在、已删除或链接已失效",
+    "account_blocked": "第三方网关账号已被风控限制，需管理员重新导入凭据",
+    "account_disabled": "第三方网关账号已停用",
+    "proxy_expired": "第三方网关账号绑定的代理已过期",
+    "proxy_unavailable": "第三方网关账号绑定的代理不可达",
+    "upstream_error": "第三方网关上游响应异常",
+    "upstream_risk_control": "请求被小红书风控拦截，请降低频率后重试",
+    "upstream_not_ready": "第三方网关上游未就绪",
+    "upstream_timeout": "第三方网关上游读取超时",
+}
 
 
 class CustomError(RuntimeError):
-    pass
+    def __init__(self, message: str, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def count(value: Any) -> int:
@@ -51,59 +78,62 @@ def count(value: Any) -> int:
     return int(amount)
 
 
-def _get(base_url: str, path: str, params: dict[str, Any]) -> dict[str, Any]:
+def _api_key() -> str:
+    return (settings.XHS_API_KEY or "").strip()
+
+
+def _request(method: str, base_url: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    key = _api_key()
+    if not key:
+        raise CustomError("未配置 XHS_API_KEY，未发起请求")
     url = f"{base_url.rstrip('/')}{path}"
-    query = {key: value for key, value in params.items() if value not in (None, "")}
     try:
-        response = httpx.get(url, params=query, timeout=TIMEOUT)
+        response = httpx.request(
+            method, url, headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT, **kwargs
+        )
     except httpx.RequestError as exc:
-        raise CustomError(f"本地采集服务不可达（{exc.__class__.__name__}）") from exc
-    if response.status_code != 200:
-        try:
-            reason = str(response.json().get("error") or "")
-        except ValueError:
-            reason = ""
-        raise CustomError(reason or f"本地采集服务返回 {response.status_code}")
+        raise CustomError(f"第三方网关不可达（{exc.__class__.__name__}）") from exc
     try:
         payload = response.json()
     except ValueError as exc:
-        raise CustomError("本地采集服务返回的不是 JSON") from exc
-    return payload if isinstance(payload, dict) else {}
+        raise CustomError(f"第三方网关返回的不是 JSON（HTTP {response.status_code}）") from exc
+    if not isinstance(payload, dict):
+        raise CustomError("第三方网关返回结构异常")
+    if response.status_code == 200 and payload.get("success") is True:
+        return payload
+    code = str(payload.get("code") or "").strip()
+    reason = _ERRORS.get(code)
+    if reason is None:
+        reason = f"第三方网关返回 HTTP {response.status_code}" + (f"（{code}）" if code else "")
+    raise CustomError(reason, code)
 
 
 def _to_item(note: dict[str, Any]) -> CollectItem | None:
-    note_id = str(note.get("id") or "").strip()
-    link = str(note.get("link") or "").strip()
-    if not note_id and not link:
+    note_id = str(note.get("note_id") or "").strip()
+    if not note_id:
         return None
-    author = note.get("author") or {}
+    canonical = f"https://www.xiaohongshu.com/explore/{note_id}"
     token = str(note.get("xsec_token") or "").strip()
-    if note_id and token and "xsec_token=" not in link:
-        link = (f"https://www.xiaohongshu.com/explore/{note_id}"
-                f"?xsec_token={token}&xsec_source=pc_search")
-    canonical = f"https://www.xiaohongshu.com/explore/{note_id}" if note_id else link
+    link = f"{canonical}?xsec_token={token}&xsec_source=pc_search" if token else canonical
+    user = note.get("user") or {}
     return CollectItem(
         title=str(note.get("title") or "").strip(),
         # 去重键要稳定：xsec_token 会过期，不带进 url
         url=canonical,
-        author=str(author.get("name") or ""),
-        cover_url=str(note.get("cover") or ""),
-        likes=count(note.get("liked")),
-        comments=count(note.get("comments")),
-        shares=count(note.get("shares")),
-        original_url=link or canonical,
+        author=str(user.get("nickname") or "").strip(),
+        cover_url=str(note.get("cover_url") or ""),
+        likes=count(note.get("liked_count")),
+        original_url=link,
     )
 
 
-def _passes(item: CollectItem, thresholds: dict[str, Any]) -> bool:
-    for key in ("likes", "comments", "shares"):
-        try:
-            threshold = int(thresholds.get(key) or 0)
-        except (TypeError, ValueError):
-            threshold = 0
-        if threshold > 0 and getattr(item, key) < threshold:
-            return False
-    return True
+def _likes_ok(item: CollectItem, thresholds: dict[str, Any]) -> bool:
+    """搜索层只有点赞数，评论与转发阈值等详情回来后由批次筛选判定。"""
+    try:
+        threshold = int(thresholds.get("likes") or 0)
+    except (TypeError, ValueError):
+        threshold = 0
+    return threshold <= 0 or item.likes >= threshold
 
 
 def _type_ok(conds: dict[str, Any], note: dict[str, Any]) -> bool:
@@ -123,21 +153,17 @@ def _publish_ok(conds: dict[str, Any], item: CollectItem) -> bool:
     return item.publish_at >= utcnow() - timedelta(days=days)
 
 
-def _detail(base_url: str, note: dict[str, Any], account_id: str) -> dict[str, Any] | None:
-    note_id = str(note.get("id") or "").strip()
-    token = str(note.get("xsec_token") or "").strip()
-    if not note_id or not token:
+def _detail(base_url: str, link: str) -> dict[str, Any] | None:
+    if "xsec_token=" not in link:
         return None
     time.sleep(DETAIL_INTERVAL)
     try:
-        payload = _get(base_url, "/api/search/note", {
-            "note_id": note_id, "xsec_token": token, "account_id": account_id,
-        })
+        payload = _request("POST", base_url, DETAIL_PATH, json={"url": link})
     except CustomError:
         # 详情失败不中断本页：保留搜索层字段
         return None
-    detail = payload.get("detail")
-    return detail if isinstance(detail, dict) else payload
+    note = payload.get("note")
+    return note if isinstance(note, dict) else None
 
 
 def _apply_detail(item: CollectItem, detail: dict[str, Any]) -> None:
@@ -146,9 +172,18 @@ def _apply_detail(item: CollectItem, detail: dict[str, Any]) -> None:
     if title:
         item.title = title
     author = detail.get("author") or {}
-    name = str(author.get("name") or "").strip()
+    name = str(author.get("nickname") or "").strip()
     if name:
         item.author = name
+    interact = detail.get("interact") or {}
+    for field, key in (
+        ("likes", "liked_count"),
+        ("comments", "comment_count"),
+        ("shares", "share_count"),
+    ):
+        value = interact.get(key)
+        if value not in (None, ""):
+            setattr(item, field, count(value))
     try:
         moment = int(detail.get("time") or 0)
     except (TypeError, ValueError):
@@ -162,24 +197,31 @@ def search_page(
     conds: dict[str, Any],
     state: dict[str, Any],
     thresholds: dict[str, Any],
-    account_id: str = "",
 ) -> PageResult:
-    """@doc REQ-014：翻一页搜索结果，达标笔记取详情；未达标笔记原样返回由批次计数。"""
+    """@doc REQ-035：翻一页搜索结果；类型与点赞达标的笔记取详情，未达标笔记原样返回由批次计数。"""
     keyword = str(state.get("keyword") or "").strip()
     page = int(state.get("page") or 1)
     if page > MAX_PAGE:
         return PageResult(state=dict(state))
     if page > 1:
         time.sleep(PAGE_INTERVAL)
-    payload = _get(base_url, "/api/search/notes", {
+    body: dict[str, Any] = {
         "keyword": keyword,
-        "sort": SORTS.get(str(conds.get("sort") or ""), 0),
         "page": page,
-        "search_id": state.get("search_id"),
-        "account_id": account_id,
-        "min_liked": int(thresholds.get("likes") or 0),
-        "min_comments": int(thresholds.get("comments") or 0),
-    })
+        "sort": SORTS.get(str(conds.get("sort") or ""), 0),
+        "note_type": NOTE_TYPES.get(str(conds.get("contentType") or ""), 0),
+        "note_time": NOTE_TIMES.get(str(conds.get("publishTime") or ""), 0),
+    }
+    search_id = str(state.get("search_id") or "").strip()
+    if search_id:
+        body["search_id"] = search_id
+    try:
+        payload = _request("POST", base_url, SEARCH_PATH, json=body)
+    except CustomError as exc:
+        if exc.code not in RETRY_CODES:
+            raise
+        time.sleep(RETRY_INTERVAL)
+        payload = _request("POST", base_url, SEARCH_PATH, json=body)
     items: list[CollectItem] = []
     for note in payload.get("notes") or []:
         if not isinstance(note, dict):
@@ -187,8 +229,8 @@ def search_page(
         item = _to_item(note)
         if item is None or not _type_ok(conds, note):
             continue
-        if _passes(item, thresholds):
-            detail = _detail(base_url, note, account_id)
+        if _likes_ok(item, thresholds):
+            detail = _detail(base_url, item.original_url)
             if detail:
                 _apply_detail(item, detail)
             if not _publish_ok(conds, item):
@@ -206,20 +248,15 @@ def search_page(
 
 
 def check_service(config: dict[str, Any]) -> tuple[str, str]:
-    """@doc REQ-014：测试连接只查账号是否可用，接口不返回 Cookie。"""
+    """@doc REQ-035：测试连接只验证网关凭据与采集账号可用性，不取回任何登录凭据。"""
+    if not _api_key():
+        return "未配置 XHS_API_KEY，未发起请求", "down"
     base_url = str(config.get("baseUrl") or "").strip() or DEFAULT_BASE_URL
-    payload = _get(base_url, "/api/accounts", {})
-    accounts = [row for row in payload.get("accounts") or [] if isinstance(row, dict)]
-    if not accounts:
-        return "本地服务尚无账号，请先在采集服务里添加账号", "down"
-    wanted = str(config.get("accountId") or "").strip()
-    target = next((row for row in accounts if wanted and str(row.get("id")) == wanted), None)
-    if wanted and target is None:
-        return "配置的账号不存在或已移除", "down"
-    if target is None:
-        target = next((row for row in accounts if row.get("active")), None) or accounts[0]
-    reason = str(target.get("error") or "").strip()
-    if reason:
-        return f"账号会话异常：{reason}", "down"
-    state = "在线" if target.get("online") else "离线"
-    return f"本地服务可用，账号 {target.get('name') or target.get('id')} {state}", "ok"
+    try:
+        payload = _request("GET", base_url, CHANNELS_PATH)
+    except CustomError as exc:
+        return str(exc), "down"
+    channels = payload.get("channels")
+    total = len(channels) if isinstance(channels, list) else 0
+    account = str(payload.get("account_id") or "").strip()
+    return f"第三方网关可用，采集账号 {account or '随机'} 正常，首页频道 {total} 个", "ok"

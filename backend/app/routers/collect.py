@@ -137,7 +137,7 @@ def launch_batch(
         content_type=tool.content_type,
         tool_id=tool.id,
         tool_name=tool.name,
-        endpoint=("GET /api/search/notes" if tool.kind == "xhs_custom"
+        endpoint=("POST /api/xhs/search/notes" if tool.kind == "xhs_custom"
                   else search_catalog.CHANNELS[channel]["endpoint"]),
         mode="api",
         status="running",

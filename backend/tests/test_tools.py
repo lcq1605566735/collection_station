@@ -54,30 +54,50 @@ def _tool(client, headers, platform):
     return matched[0]
 
 
-def test_custom_xhs_key_and_connection(client, auth_headers, db, monkeypatch):
+def test_custom_xhs_config_and_connection(client, auth_headers, db, monkeypatch):
     from app.core import xhs_custom
-    from app.core.security import decrypt_secret
     tool, = _tools(client, auth_headers, kind='xhs_custom')
     url = f"/api/v1/tools/{tool['id']}"
-    for key in ('synthetic-test-key', ''):
-        result = client.patch(url, headers=auth_headers, json={'config': {
-            'baseUrl': 'http://127.0.0.1:8765', 'accountId': 'acc-1', 'key': key}})
-        assert result.json()['data']['config'] == {'baseUrl': 'http://127.0.0.1:8765',
-                                                   'accountId': 'acc-1', 'key': '********'}
-        db.expire_all()
-        ciphertext = db.get(Tool, tool['id']).config['encryptedKey']
-        assert ciphertext != 'synthetic-test-key' and decrypt_secret(ciphertext) == 'synthetic-test-key'
-    monkeypatch.setattr(xhs_custom, '_get', lambda *args, **kwargs: {
-        'accounts': [{'id': 'acc-1', 'name': '测试账号', 'online': True}]})
+    result = client.patch(url, headers=auth_headers, json={'config': {
+        'baseUrl': ' https://internal-api.retens.cn ', 'accountId': 'acc-1', 'key': 'synthetic-test-key'}})
+    # @doc REQ-035：自定义工具只保留网关地址，凭据取环境变量、账号由网关随机挑选，都不入库
+    assert result.json()['data']['config'] == {'baseUrl': 'https://internal-api.retens.cn'}
+    db.expire_all()
+    config = db.get(Tool, tool['id']).config
+    assert config['baseUrl'] == 'https://internal-api.retens.cn'
+    assert 'encryptedKey' not in config and 'accountId' not in config
+
+    calls = []
+
+    def fake_request(method, base_url, path, **kwargs):
+        calls.append((method, base_url, path))
+        return {'success': True, 'account_id': 'acc-1',
+                'channels': [{'id': 'homefeed_recommend', 'name': '推荐'}]}
+
+    monkeypatch.setattr(xhs_custom.settings, 'XHS_API_KEY', 'test-key')
+    monkeypatch.setattr(xhs_custom, '_request', fake_request)
     probe = client.post(url + '/test', headers=auth_headers)
-    assert probe.status_code == 200 and '本地服务可用' in probe.json()['message']
+    assert probe.status_code == 200 and '第三方网关可用' in probe.json()['message']
+    assert probe.json()['data']['status'] == 'ok'
+    assert probe.json()['data']['success'] == 100
+    assert calls == [('GET', 'https://internal-api.retens.cn', '/api/xhs/home/channels')]
 
     def refuse(*args, **kwargs):
-        raise xhs_custom.CustomError('本地采集服务不可达')
+        raise xhs_custom.CustomError('第三方网关不可达（ConnectError）')
 
-    monkeypatch.setattr(xhs_custom, '_get', refuse)
+    monkeypatch.setattr(xhs_custom, '_request', refuse)
     down = client.post(url + '/test', headers=auth_headers)
     assert down.status_code == 200 and down.json()['data']['status'] == 'down'
+    assert '不可达' in down.json()['message']
+
+    def no_request(*args, **kwargs):
+        raise AssertionError('未配置凭据时不应发起请求')
+
+    monkeypatch.setattr(xhs_custom.settings, 'XHS_API_KEY', '')
+    monkeypatch.setattr(xhs_custom, '_request', no_request)
+    missing = client.post(url + '/test', headers=auth_headers)
+    assert missing.status_code == 200 and missing.json()['data']['status'] == 'down'
+    assert '未配置 XHS_API_KEY' in missing.json()['message']
 
 
 def test_list_tools_requires_token(client):

@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 开发文档索引
 
-最后更新：2026-12-28
+最后更新：2026-12-29
 
 ## 阅读顺序
 
@@ -47,7 +47,8 @@
 | REQ-030 | 素材详情评论区、分层回复 | 已验证（隔离测试、DOM、MySQL 建表） | `doc/requirements/REQ-030.md` |
 | REQ-032 | 新建采集与条件预设的「匹配规则」（关键词与规则并存、本地包含匹配） | 已验证（后端定向 192 passed、全量 604 passed、7 skipped；生产 8000 已重启；浏览器验收通过，保存预设与发起批次未实测） | `doc/requirements/REQ-032.md` |
 | REQ-033 | 关键词库菜单（关键词库列表 + 分类列表两个页签、分类多级树）与新建采集关键词联想下拉 | 已实现，已验收（2026-12-28：全量 611 passed、7 skipped；生产 8000 已重启建表并复核 DDL，浏览器验收 13 项全部通过，验收数据已清理；已导入「医美选题词库」数据并复验） | `doc/requirements/REQ-033.md` |
-| REQ-034 | 小红书自定义采集每 50 条重新获取 Cookie | 待确认（第三方取 cookie 接口未提供，实现未开始） | `doc/requirements/REQ-034.md` |
+| REQ-034 | 小红书自定义采集每 50 条重新获取 Cookie | 已废弃（被 REQ-035 取代） | `doc/requirements/REQ-034.md` |
+| REQ-035 | 小红书自定义采集改接第三方搜索与详情接口 | 已实现，已验收（2026-12-29：全量 618 passed、7 skipped；真实网关 1 页搜索 + 1 条详情 + 测试连接通过；上游偶发 503/429 未解决） | `doc/requirements/REQ-035.md` |
 
 原型阶段的其余需求仍以对话确认为准。
 
@@ -71,6 +72,8 @@ REQ-026 把「对比素材库去重后，采集审核列表才显示」落为明
 
 REQ-027 把素材库改成「一页看到更多素材」：每页 9 → 24 条（`state.materials.size`，后端接口与默认 9 不变），网格卡片只保留渠道/类型/收藏、标签与标题（去掉作者与采集日期、互动指标、批次与「详情」按钮，整卡仍可点击打开详情），封面 16:9 → 12:5 并裁切铺满，网格默认 4 列、≥1900px 5 列、≥2300px 6 列、≤1360px 3 列，表格视图在 `#mat-results` 内同步收紧。静态复刻页（引用项目 `assets/styles.css`）量测：2560 六列卡片 365×256、900px 高度内可见 18 张；1440 四列 273×218；1280 与 800 三列；表格行高八个视口统一 57px、缩略图 48×42，1440 及以上表格无横向滚动，整页无横向溢出。两个 JS `node --check` 通过。复刻页不等同真实页面，未做带登录令牌的真实页面验收，`size=24` 未在真实服务上验证，生产 8000 未动，浏览器需强刷，详见 `doc/requirements/REQ-027.md`。
 
+REQ-035 把自定义小红书工具从「本机 `xhs_im_console` + 本机 cookie」改为直接调用第三方网关的搜索与笔记详情接口：凭据只从环境变量 `XHS_API_KEY` 读取、不入库不回显；请求不传 `account_id`，账号由网关随机挑选；仅「类型 + 点赞阈值」达标的笔记调详情接口，评论、转发与发布时间在详情回来后判定；「测试连接」改为鉴权探测网关首页频道接口，未配置凭据时不发请求。工具配置只保留可选网关地址，前端去掉账号 ID 与 API Key 输入。本机 8765 服务已停、代码不再依赖；REQ-034（每 50 条重新获取 cookie）随之作废。全量 618 passed、7 skipped；真实网关 1 页搜索 20 条、1 条详情与 `POST /api/v1/tools/12/test` 均通过，未建生产批次、未写审核数据。上游偶发 `503 proxy_unavailable` 与 `429 pc_access_deferred` 未解决，详见 `doc/requirements/REQ-035.md`。
+
 ## 缺陷记录
 
 | ID | 标题 | 状态 | 路径 |
@@ -84,7 +87,7 @@ REQ-027 把素材库改成「一页看到更多素材」：每页 9 → 24 条�
 | BUG-007 | 采集未达上限时停止原因不可见与抖音分页提前终止 | 已验证 | `doc/bugs/BUG-007.md` |
 | BUG-008 | 批量丢弃确认无效与结果无反馈 | 已验证（已实测缺陷已修复并回归；用户反馈的「点确认完全不发请求」未复现；丢弃入口与计数已被 REQ-024 取代） | `doc/bugs/BUG-008.md` |
 | BUG-009 | AI 超时与模型返回结构异常不重试 | 已验证 | `doc/bugs/BUG-009.md` |
-| BUG-010 | 小红书自定义采集不可用：本机采集服务未运行且账号 Cookie 已过期 | 已定位 | `doc/bugs/BUG-010.md` |
+| BUG-010 | 小红书自定义采集不可用：本机采集服务未运行且账号 Cookie 已过期 | 已修复（改接第三方网关，2026-12-29 真实校验通过；上游偶发 503/429 未解决） | `doc/bugs/BUG-010.md` |
 
 ## 技术文档
 
@@ -393,3 +396,10 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-28 | 运维 | 生产库 `users` 与 `backend/.env` | 更换超级管理员口令与 `JWT_SECRET`（新值只写入本机 `.env`，不入库、不回显）；重启 8000 后原登录会话失效 | REQ-001 REQ-002 |
 | 2026-12-28 | 新增 | `doc/bugs/BUG-010.md` | 小红书自定义采集不可用的根因：本机 `xhs_im_console` 未运行 + 账号 cookie 已过期；TikHub 小红书工具另为上游 402 余额不足 | BUG-010 |
 | 2026-12-28 | 新增 | `doc/requirements/REQ-034.md` | 登记「每 50 条重新获取 cookie」需求、已核对的实现事实与阻塞项（第三方 cookie 接口未提供） | REQ-034 |
+| 2026-12-29 | 状态 | `doc/requirements/REQ-034.md` `doc/INDEX.md` | 用户改为直接调用第三方搜索接口、不再由本系统持有或轮换 cookie，REQ-034 改为已废弃并被 REQ-035 取代 | REQ-034 REQ-035 |
+| 2026-12-29 | 新增 | `doc/requirements/REQ-035.md` | 登记自定义小红书工具改接第三方搜索与详情接口、测试连接新规则、网关契约、限频与错误码映射、验收标准 | REQ-035 |
+| 2026-12-29 | 修改 | `backend/app/core/config.py` `backend/.env.example` | 新增环境变量 `XHS_API_KEY`（模板留空，仓库不写凭据） | REQ-035 |
+| 2026-12-29 | 修改 | `backend/app/core/xhs_custom.py` | 全文改写：Bearer 鉴权、POST 搜索与详情、`search_id` 翻页、页上限 50、仅类型与点赞达标取详情、错误码映射、风控重试一次、`check_service` 改探测 `/api/xhs/home/channels` | REQ-035 |
+| 2026-12-29 | 修改 | `backend/app/core/worker.py` `backend/app/routers/tools.py` `backend/app/routers/collect.py` `backend/app/seeds/tools.py` `assets/js/manage.js` | 调用签名去掉账号 ID；自定义工具配置只留 `baseUrl`、不再存密钥；批次 endpoint 文案与种子说明改为第三方网关；前端去掉账号 ID 与 API Key 输入 | REQ-035 |
+| 2026-12-29 | 修改 | `backend/tests/test_xhs_custom.py` `backend/tests/test_tools.py` `backend/tests/test_worker.py` | 按新接口重写与同步自定义工具用例 | REQ-035 |
+| 2026-12-29 | 验收 | `doc/requirements/REQ-035.md` `doc/bugs/BUG-010.md` | 全量 618 passed、7 skipped；真实网关 1 页搜索 20 条、1 条详情、`POST /api/v1/tools/12/test` 返回 ok；未建生产批次、未写审核数据；上游偶发 503/429 记录为未解决 | REQ-035 BUG-010 |
