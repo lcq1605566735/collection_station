@@ -52,8 +52,7 @@ async function loadCollect() {
     cs.conditions = [];
     cs.conds = {};
   } else if (cs.channel && !collectChannelTools(cs).some((t) => String(t.id) === String(cs.toolId))) {
-    const avail = collectChannelTools(cs);
-    cs.toolId = avail.length ? String(avail[0].id) : '';
+    cs.toolId = collectDefaultToolId(cs);
   }
   /* @doc BUG-011：回到向导时把已创建批次刷成最新状态，执行中的继续轮询 */
   await collectRefreshCreated();
@@ -93,6 +92,14 @@ function collectSchedulePoll() {
 
 function collectChannelTools(cs) {
   return cs.tools.filter((t) => t.platform === cs.channel && t.enabled);
+}
+
+/* @doc REQ-035 R11：默认工具优先选自定义小红书工具（直连第三方网关），其余取第一个可用工具 */
+function collectDefaultToolId(cs) {
+  const avail = collectChannelTools(cs);
+  if (!avail.length) return '';
+  const preferred = avail.find((t) => t.kind === 'xhs_custom');
+  return String((preferred || avail[0]).id);
 }
 
 function collectCondDefault(cond) {
@@ -367,8 +374,7 @@ Object.assign(H, {
     cs.conditions = [];
     cs.conds = {};
     cs.error = '';
-    const tools = collectChannelTools(cs);
-    cs.toolId = tools.length ? String(tools[0].id) : '';
+    cs.toolId = collectDefaultToolId(cs);
     try {
       const schema = await API.get('/collect/schema', { platform });
       cs.conditions = (schema && schema.conditions) || [];

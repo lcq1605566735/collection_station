@@ -4,6 +4,8 @@ REQ-014：`assets/js/collect.js` 的 collectView、collectPayload 仅为 xhs_cus
 
 REQ-035：自定义小红书工具的互动下限 filters 不变（点赞、评论、转发）；搜索层只有点赞数，评论与转发阈值由后端在详情返回后判定，前端无需改动。
 
+REQ-035 R11：`collectDefaultToolId()` 让「采集工具」下拉在切换渠道与工具回退时默认选中自定义小红书工具（`kind=xhs_custom`），其他渠道仍取第一个可用工具，用户手动选过的工具不被覆盖。
+
 BUG-011：`loadCollect()` 进入页面时用 `GET /collect/batches/{id}` 静默刷新 `state.collect.created`，`running` 时由 `collectSchedulePoll()` 每 5 秒轮询并重绘；面板补「已采集 / 上限」行并按状态区分提示文案；无 `batch.view` 权限或查询失败时不发请求、不轮询。
 
 模块：新建采集（collect）
