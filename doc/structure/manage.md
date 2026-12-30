@@ -2,12 +2,14 @@
 
 REQ-035：`assets/js/manage.js` 的 toolConfigDrawer、tool-save 对 xhs_custom 只保留网关地址输入，去掉账号 ID 与 API Key 输入，卡片文案改为第三方网关；测试连接提示仍以服务端探测结果为准。
 
+REQ-036：`assets/js/manage.js` 工具管理页新增「工具列表 / 日志管理」页签（`TOOL_TABS`、`H['tool-tab']`），日志页签调 `GET /tools/logs`（`loadToolLogs()`、`toolLogsReload()`），列表按时间倒序展示来源、动作、接口、请求摘要、结果、HTTP 状态、上游 code、日志信息、上游报错与耗时（`toolLogRowHtml()`、`toolLogsHtml()`），支持仅看失败、来源筛选与刷新（`CHANGE_HANDLERS['tool-log-failed']`、`CHANGE_HANDLERS['tool-log-source']`、`H['tool-log-refresh']`）；页签与日志状态放在 `assets/js/core.js` 的 `state.toolLogs`，切换账号时随 `resetCaches()` 重置。
+
 模块：批次、工具、用户（manage）
-最后核对时间：2026-12-29
+最后核对时间：2026-12-30
 
 | 路径 | 职责 | 关键方法 | 关键词 | 关联 ID |
 |------|------|----------|--------|---------|
-| `assets/js/manage.js` | 工具管理（绑定渠道与采集内容类型、只读接口地址、测试连接按服务端探测结果提示）、用户与权限，数据读接口；采集批次页（列表、状态筛选、分页、汇总、详情抽屉、暂停与继续、失败批次二次确认删除、跳转审核） | `loadTools()` `mergeTool()` `toolsChannelCatalog()` `toolChannelOptions()` `toolTypeOptions()` `toolEndpoint()` `syncToolBinding()` `toolsView()` `toolConfigDrawer()` `newToolModal()` `loadUsers()` `mergeUser()` `usersView()` `userModal()` `batchesView()` `loadBatches()` `batchReload()` `batchMerge()` `batchDuration()` `batchNoticeHtml()` `batchOpenDrawer()` `batchDrawerHtml()` `batchSchedulePoll()` `H['batch-delete']` `H['confirm-delete-batch']` | 工具、渠道绑定、内容类型、用户、权限矩阵、采集批次、批次详情、暂停与继续、失败批次删除 | REQ-001 REQ-002 REQ-008 REQ-012 REQ-013 REQ-021 |
+| `assets/js/manage.js` | 工具管理（绑定渠道与采集内容类型、只读接口地址、测试连接按服务端探测结果提示、工具列表与日志管理两个页签）、用户与权限，数据读接口；采集批次页（列表、状态筛选、分页、汇总、详情抽屉、暂停与继续、失败批次二次确认删除、跳转审核） | `loadTools()` `loadToolLogs()` `toolLogsReload()` `toolLogRowHtml()` `toolLogsHtml()` `mergeTool()` `toolsChannelCatalog()` `toolChannelOptions()` `toolTypeOptions()` `toolEndpoint()` `syncToolBinding()` `toolsView()` `toolConfigDrawer()` `newToolModal()` `loadUsers()` `mergeUser()` `usersView()` `userModal()` `batchesView()` `loadBatches()` `batchReload()` `batchMerge()` `batchDuration()` `batchNoticeHtml()` `batchOpenDrawer()` `batchDrawerHtml()` `batchSchedulePoll()` `H['tool-tab']` `H['tool-log-refresh']` `H['batch-delete']` `H['confirm-delete-batch']` | 工具、渠道绑定、内容类型、调用日志、用户、权限矩阵、采集批次、批次详情、暂停与继续、失败批次删除 | REQ-001 REQ-002 REQ-008 REQ-012 REQ-013 REQ-021 REQ-036 |
 
 ## REQ-021 失败批次删除补充
 

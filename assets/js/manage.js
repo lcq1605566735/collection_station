@@ -10,9 +10,44 @@ const TOOL_KIND = {
 };
 const TOOL_STATUS = { ok: '正常', warn: '需关注', down: '不可用' };
 
+/* @doc REQ-036：工具管理页签与接口调用日志 */
+const TOOL_TABS = [['tools', '工具列表'], ['logs', '日志管理']];
+const TOOL_LOG_SOURCE = { xhs_custom: '第三方小红书网关', tikhub: 'TikHub' };
+const TOOL_LOG_ACTION = { search: '搜索', detail: '笔记详情', probe: '测试连接探测', collect: '采集翻页' };
+
+async function loadToolLogs() {
+  const logs = state.toolLogs;
+  const params = { limit: 100 };
+  if (logs.failed) params.failed = 'true';
+  if (logs.source) params.source = logs.source;
+  const data = await API.get('/tools/logs', params);
+  logs.items = (data && data.items) || [];
+  logs.total = (data && data.total) || 0;
+  logs.kept = (data && data.kept) || 0;
+  logs.loaded = true;
+}
+
+async function toolLogsReload() {
+  try {
+    await loadToolLogs();
+    delete state.loadError.toolLogs;
+  } catch (e) {
+    state.loadError.toolLogs = (e && e.message) || '接口请求失败';
+  }
+  if (currentRoute() === 'tools') renderPage();
+}
+
 async function loadTools() {
   state.tools = (await API.get('/tools')) || [];
   state.toolsLoaded = true;
+  if (state.toolLogs.tab === 'logs') {
+    try {
+      await loadToolLogs();
+      delete state.loadError.toolLogs;
+    } catch (e) {
+      state.loadError.toolLogs = (e && e.message) || '接口请求失败';
+    }
+  }
 }
 ROUTE_LOADERS.tools = loadTools;
 
@@ -71,7 +106,38 @@ function syncToolBinding(prefix, platform) {
   if (endpoint) endpoint.value = channel ? channel.endpoint : '';
 }
 
+function toolLogRowHtml(r) {
+  return `<tr>
+    <td class="num">${fmtFull(r.createdAt)}</td>
+    <td>${esc(TOOL_LOG_SOURCE[r.source] || r.source || '—')}</td>
+    <td>${esc(TOOL_LOG_ACTION[r.action] || r.action || '—')}</td>
+    <td style="font-family:var(--mono);word-break:break-all">${esc(r.target || '—')}</td>
+    <td style="max-width:220px;word-break:break-all">${esc(r.request || '—')}</td>
+    <td><span class="badge ${r.ok ? 'ok' : 'fail'}">${r.ok ? '成功' : '失败'}</span></td>
+    <td class="num">${r.httpStatus == null ? '—' : r.httpStatus}</td>
+    <td class="num">${esc(r.upstreamCode || '—')}</td>
+    <td style="max-width:260px;word-break:break-all">${esc(r.message || '—')}</td>
+    <td style="max-width:260px;word-break:break-all">${esc(r.upstreamError || '—')}</td>
+    <td class="num">${r.durationMs == null ? '—' : `${fmt(r.durationMs)} ms`}</td>
+  </tr>`;
+}
+
+/* @doc REQ-036 R9：日志列表最新在前；失败同时展示本系统原因与上游报错 */
+function toolLogsHtml() {
+  const logs = state.toolLogs;
+  if (state.loadError.toolLogs) return errorHtml(state.loadError.toolLogs);
+  if (!logs.loaded) return loadingHtml();
+  if (!logs.items.length) {
+    return `<div class="empty">${icon('listview')}<h4>没有匹配的调用日志</h4><p>工具接口每次调用都会记一条，失败时同时记录本系统原因与上游返回的报错。</p></div>`;
+  }
+  return `<div class="rev-table"><table class="tbl">
+      <thead><tr><th>时间</th><th>来源</th><th>动作</th><th>接口</th><th>请求摘要</th><th>结果</th><th>HTTP 状态</th><th>上游 code</th><th>日志信息</th><th>上游报错</th><th>耗时</th></tr></thead>
+      <tbody>${logs.items.map(toolLogRowHtml).join('')}</tbody>
+    </table></div>`;
+}
+
 function toolsView() {
+  const tab = state.toolLogs.tab;
   const cards = state.tools.map((t) => {
     const p = platformOf(t.platform);
     const k = TOOL_KIND[t.kind] || TOOL_KIND.api;
@@ -110,13 +176,22 @@ function toolsView() {
   else if (!state.tools.length) body = `<div class="empty">${icon('wrench')}<h4>还没有工具</h4><p>接入一个关键词列表查询接口后，采集任务才能按渠道匹配可用工具。</p><button class="btn btn-sm" data-act="new-tool">新增工具</button></div>`;
   else body = `<div class="tool-grid">${cards}</div>`;
 
+  const tabs = TOOL_TABS.map(([key, label]) => `<button class="${tab === key ? 'on' : ''}" data-act="tool-tab" data-v="${key}">${label}</button>`).join('');
+  const logs = state.toolLogs;
+  const sourceOpts = [['', '全部来源'], ...Object.keys(TOOL_LOG_SOURCE).map((k) => [k, TOOL_LOG_SOURCE[k]])]
+    .map(([value, label]) => `<option value="${value}"${logs.source === value ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  const logFilters = `<label class="checkbox"><input type="checkbox" data-change="tool-log-failed" ${logs.failed ? 'checked' : ''}> 仅看失败</label>
+      <select class="select" data-change="tool-log-source" aria-label="按来源筛选">${sourceOpts}</select>
+      <button class="btn btn-sm" data-act="tool-log-refresh">${icon('refresh')} 刷新</button>`;
+
   return `<div class="page-head">
       <div><p class="eyebrow">Toolbox</p><h1>工具管理</h1>
       <p class="sub">工具管理只接可以根据关键词查询的列表查询接口。工具绑定渠道与采集内容类型后，新建采集按渠道匹配工具，采集内容类型以工具配置为准。</p></div>
-      <div class="head-actions"><button class="btn btn-primary" data-act="new-tool">${icon('plus')} 新增工具</button></div>
+      <div class="head-actions">${tab === 'tools' ? `<button class="btn btn-primary" data-act="new-tool">${icon('plus')} 新增工具</button>` : ''}</div>
     </div>
-    ${body}
-    <p class="matrix-note">配置中的密钥均以掩码展示。「测试连接」由后端校验配置是否完整。</p>`;
+    <div class="library-bar"><div class="segmented" role="group" aria-label="工具管理页签">${tabs}</div>${tab === 'logs' ? logFilters : ''}</div>
+    ${tab === 'logs' ? `<div class="results-meta"><span>当前显示 <span class="rm-count">${logs.loaded ? fmt(logs.total) : '—'}</span> 条匹配结果</span><span>只保留最近 ${fmt(logs.kept || 2000)} 条</span></div>${toolLogsHtml()}` : body}
+    ${tab === 'logs' ? '' : '<p class="matrix-note">配置中的密钥均以掩码展示。「测试连接」由后端校验配置是否完整。</p>'}`;
 }
 
 /* @doc REQ-008 R2/R3：渠道与采集内容类型在工具管理里配置，向导只读 */
@@ -289,6 +364,14 @@ function userModal(user) {
 
 /* ---------------- 事件 ---------------- */
 Object.assign(H, {
+  'tool-tab': async (el) => {
+    const tab = el.dataset.v === 'logs' ? 'logs' : 'tools';
+    if (state.toolLogs.tab === tab) return;
+    state.toolLogs.tab = tab;
+    if (tab === 'logs') await toolLogsReload();
+    else if (currentRoute() === 'tools') renderPage();
+  },
+  'tool-log-refresh': () => toolLogsReload(),
   'tool-test': async (el) => {
     const id = el.dataset.id;
     const tool = state.tools.find((x) => String(x.id) === String(id));
@@ -410,6 +493,17 @@ Object.assign(H, {
 
 CHANGE_HANDLERS['tc-platform'] = (el) => syncToolBinding('tc', el.value);
 CHANGE_HANDLERS['nt-platform'] = (el) => syncToolBinding('nt', el.value);
+
+/* @doc REQ-036 R9：仅看失败与来源筛选变更后重新拉取日志 */
+CHANGE_HANDLERS['tool-log-failed'] = (el) => {
+  state.toolLogs.failed = !!el.checked;
+  toolLogsReload();
+};
+
+CHANGE_HANDLERS['tool-log-source'] = (el) => {
+  state.toolLogs.source = el.value || '';
+  toolLogsReload();
+};
 
 CHANGE_HANDLERS['tool-enabled'] = async (el) => {
   const id = el.dataset.id;

@@ -126,6 +126,7 @@ REQ-031：POST `/api/v1/viral/import`（library.write）或 `/open/v1/viral/impo
 | 64 | POST | `/keyword-categories` | 新建分类（REQ-033） | `collect.run` | `kw-cat-save` |
 | 65 | PUT | `/keyword-categories/{id}` | 修改分类名称与父分类（REQ-033） | `collect.run` | `kw-cat-save` |
 | 66 | DELETE | `/keyword-categories/{id}` | 删除分类（有下级或有关键词时 400，REQ-033） | `collect.run` | `kw-cat-delete-confirm` |
+| 67 | GET | `/tools/logs` | 工具接口调用日志（最新在前，只读，REQ-036） | `tools.manage` | `loadToolLogs()` |
 
 路径均相对内部基址 `/api/v1`。对外开放接口见第 8 节，不在上表内。
 
@@ -549,6 +550,15 @@ REQ-024 验证（2026-12-22）：定向 `tests/test_review.py` 43 passed，全�
 | PATCH `/tools/{id}` | `platform`、`contentType`、`config.baseUrl`、`config.key`、`config.limit`、`config.concurrency`、`config.proxy` | 更新后的工具；传了 `platform` 或 `contentType` 时校验绑定，改绑渠道会重写 `config.endpoints` 为该渠道的搜索端点并丢弃 `searchParams` |
 | PATCH `/tools/{id}/enabled` | `enabled` | 更新后的工具 |
 | POST `/tools/{id}/test` | 无 | 真实探测一次该工具渠道的 TikHub 搜索端点，返回最新 `status`、`success`、`lastRun` 与探测提示；`ok` 刷新 `lastRun`，`warn` / `down` 不刷新；没有可用搜索端点返回 400（REQ-012） |
+| GET `/tools/logs` | `limit`（1–500，缺省 100）、`failed`（布尔，缺省 false，仅看失败）、`source`（`xhs_custom` / `tikhub`，留空为全部） | `{items, total, kept}`：`items` 按 id 倒序，每项含 `id`、`createdAt`、`source`、`action`、`target`、`request`、`ok`、`httpStatus`、`upstreamCode`、`message`、`upstreamError`、`durationMs`；`total` 为当前筛选条件下的总条数，`kept` 为保留上限常量 2000；只读，不提供清空（REQ-036） |
+
+调用日志规则（REQ-036）：
+
+- 记录范围：第三方小红书网关的搜索、笔记详情、测试连接探测，以及 TikHub 的采集翻页与测试连接探测；每次真实发出的请求记一条，成功与失败都记；未配置凭据、未发起请求时不记。
+- 失败同时记两类信息：`message` 为本系统映射后的原因，`upstream_error` 为上游响应体片段或网络异常文本（截断 500 字），并记录 `httpStatus` 与 `upstreamCode`。
+- 成功记结果摘要：搜索记返回条数与 `has_more`、详情记笔记类型、网关探测记首页频道数、TikHub 采集与探测记上游返回成功。
+- 不记录任何凭据：`Authorization` 头、API Key、`xsec_token` 一律不入库；详情请求摘要只记 `note_id`，不记完整链接。
+- 保留策略：只保留最近 2000 条，写入时自动清理更早记录；写日志失败不影响采集、探测与测试连接。
 
 绑定规则（REQ-008）：
 

@@ -49,6 +49,7 @@
 | REQ-033 | 关键词库菜单（关键词库列表 + 分类列表两个页签、分类多级树）与新建采集关键词联想下拉 | 已实现，已验收（2026-12-28：全量 611 passed、7 skipped；生产 8000 已重启建表并复核 DDL，浏览器验收 13 项全部通过，验收数据已清理；已导入「医美选题词库」数据并复验） | `doc/requirements/REQ-033.md` |
 | REQ-034 | 小红书自定义采集每 50 条重新获取 Cookie | 已废弃（被 REQ-035 取代） | `doc/requirements/REQ-034.md` |
 | REQ-035 | 小红书自定义采集改接第三方搜索与详情接口 | 已实现，已验收（2026-12-29：全量 618 passed、7 skipped；真实网关 1 页搜索 + 1 条详情 + 测试连接通过；上游偶发 503/429 未解决） | `doc/requirements/REQ-035.md` |
+| REQ-036 | 工具管理「日志管理」页签：记录每次接口调用返回情况 | 已实现，已验收（2026-12-30：全量 629 passed、7 skipped；生产 8000 已重启并真实写入 1 条测试连接日志；浏览器页面验收未做） | `doc/requirements/REQ-036.md` |
 
 原型阶段的其余需求仍以对话确认为准。
 
@@ -409,3 +410,9 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-29 | 验收 | `doc/bugs/BUG-011.md` `doc/structure/collect.md` `doc/structure/_index.md` | `node --check` 通过；离线桩加载真实脚本 5 项通过（刷新、轮询与停止、无权限、失败不重试、面板文案）；未做带登录令牌的真实页面验收 | BUG-011 |
 | 2026-12-30 | 修改 | `assets/js/collect.js` `doc/requirements/REQ-035.md` | 新增 R11 与 `collectDefaultToolId()`：小红书渠道的「采集工具」默认选中自定义工具，其他渠道仍取第一个可用工具，手动选择不被覆盖 | REQ-035 |
 | 2026-12-30 | 验收 | `doc/requirements/REQ-035.md` `doc/structure/collect.md` | `node --check` 通过；离线桩加载真实脚本 5 项通过（默认自定义、其他渠道不变、回退与保留手动选择、无工具为空、下拉选中项）；未做带登录令牌的真实页面验收 | REQ-035 |
+| 2026-12-30 | 新增 | `doc/requirements/REQ-036.md` | 登记工具管理「日志管理」页签需求：记录网关与 TikHub 每次接口调用返回情况、失败时记本系统日志信息与上游具体报错、只留最近 2000 条、不记凭据 | REQ-036 |
+| 2026-12-30 | 新增 | `backend/app/models/tool_call_log.py` `backend/app/core/call_log.py` `backend/tests/test_call_log.py` | 新增工具接口调用日志表与写入器：独立会话、异常吞掉、只保留最近 2000 条、文本截断；新增写入、保留与查询接口用例 | REQ-036 |
+| 2026-12-30 | 修改 | `backend/app/models/__init__.py` `backend/app/core/xhs_custom.py` `backend/app/core/tikhub.py` `backend/app/core/collector.py` `backend/app/routers/tools.py` | 登记新模型；三个调用点每次调用写一条日志（成功记结果摘要，失败记本系统原因 + 上游状态码/业务码/响应体片段，不记凭据与 token）；新增 `GET /tools/logs` | REQ-036 |
+| 2026-12-30 | 修改 | `assets/js/manage.js` `assets/js/core.js` | 工具管理页新增「工具列表 / 日志管理」页签、仅看失败、来源筛选与刷新；页签与日志状态放进 `state.toolLogs` 并随切换账号重置 | REQ-036 |
+| 2026-12-30 | 修改 | `doc/tech/database.md` `doc/tech/api.md` `doc/structure/backend.md` `doc/structure/manage.md` `doc/structure/_index.md` `doc/tech/reuse.md` | 登记 `tool_call_logs` 表、`GET /tools/logs` 接口、新文件与日志页签 | REQ-036 |
+| 2026-12-30 | 验收 | `doc/requirements/REQ-036.md` | 全量 629 passed、7 skipped；`node --check` 与离线桩校验通过；生产 8000 已重启，`POST /api/v1/tools/12/test` 真实写入 1 条日志，`GET /tools/logs` 筛选与 401 正常；未建批次、未写审核数据；未做带登录令牌的浏览器页面验收 | REQ-036 |

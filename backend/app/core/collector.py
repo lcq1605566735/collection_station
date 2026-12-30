@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -14,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
+from app.core import call_log
 from app.core.search_catalog import CHANNELS
 from app.core.tikhub import _detail as upstream_detail
 from app.core.tikhub import split_endpoint
@@ -242,10 +244,17 @@ def _paging_params(platform: str, conds: dict[str, Any], state: dict[str, Any]) 
     return {}
 
 
+def _body_text(response: Any, payload: Any) -> str:
+    """@doc REQ-036 R3：上游报错取响应体片段，取不到 JSON 时退化为原始文本。"""
+    if payload is not None:
+        return call_log.compact(payload)
+    return str(getattr(response, "text", "") or "")
+
+
 def fetch_payload(
     base_url: str, api_key: str, endpoint: str, params: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """@doc REQ-013 R7/R12：真实发一次搜索请求；失败返回 (None, 原因)。"""
+    """@doc REQ-013 R7/R12：真实发一次搜索请求；失败返回 (None, 原因)。每次调用写一条日志。"""
     method, path = split_endpoint(endpoint)
     url = f"{base_url.strip().rstrip('/')}{path}"
     kwargs: dict[str, Any] = {
@@ -257,31 +266,72 @@ def fetch_payload(
     else:
         kwargs["params"] = params
 
+    started = time.perf_counter()
+
+    def finish(
+        payload: dict[str, Any] | None,
+        error: str | None,
+        http_status: int | None = None,
+        upstream_code: Any = None,
+        upstream_error: str | None = None,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        call_log.record(
+            source="tikhub",
+            action="collect",
+            target=path,
+            request=params,
+            ok=error is None,
+            http_status=http_status,
+            upstream_code=upstream_code,
+            message=error or "调用成功",
+            upstream_error=upstream_error,
+            duration_ms=int((time.perf_counter() - started) * 1000),
+        )
+        return payload, error
+
     try:
         response = httpx.request(method, url, **kwargs)
-    except httpx.TimeoutException:
-        return None, "连接超时"
-    except httpx.InvalidURL:
-        return None, "接口地址无效"
+    except httpx.TimeoutException as exc:
+        return finish(None, "连接超时", upstream_error=f"{exc.__class__.__name__}: {exc}")
+    except httpx.InvalidURL as exc:
+        return finish(None, "接口地址无效", upstream_error=f"{exc.__class__.__name__}: {exc}")
     except httpx.HTTPError as exc:
-        return None, f"网络错误：{exc}"
+        return finish(None, f"网络错误：{exc}", upstream_error=f"{exc.__class__.__name__}: {exc}")
 
-    if response.status_code == 429:
-        return None, "上游限流（429）"
+    status = response.status_code
+    if status == 429:
+        return finish(None, "上游限流（429）", http_status=status, upstream_error=_body_text(response, None))
     try:
         body: Any = response.json()
+        parsed = True
     except ValueError:
         body = None
-    if response.status_code >= 400:
+        parsed = False
+    code = body.get("code") if isinstance(body, dict) else None
+    if status >= 400:
         detail = upstream_detail(body)
-        return None, f"上游返回 {response.status_code}：{detail[:160]}" if detail else f"上游返回 {response.status_code}"
+        return finish(
+            None,
+            f"上游返回 {status}：{detail[:160]}" if detail else f"上游返回 {status}",
+            http_status=status,
+            upstream_code=code,
+            upstream_error=_body_text(response, body if parsed else None),
+        )
     if not isinstance(body, dict):
-        return None, "上游返回的不是 JSON"
-    code = body.get("code")
+        return finish(
+            None, "上游返回的不是 JSON", http_status=status,
+            upstream_error=_body_text(response, body if parsed else None),
+        )
     if code is not None and code != 200:
         detail = upstream_detail(body)
-        return None, f"上游返回业务码 {code}：{detail[:160]}" if detail else f"上游返回业务码 {code}"
-    return body, None
+        return finish(
+            None,
+            f"上游返回业务码 {code}：{detail[:160]}" if detail else f"上游返回业务码 {code}",
+            http_status=status,
+            upstream_code=code,
+            upstream_error=_body_text(response, body),
+        )
+    return finish(body, None, http_status=status, upstream_code=code)
 
 
 def parse_page(platform: str, payload: dict[str, Any], state: dict[str, Any]) -> PageResult:

@@ -62,6 +62,8 @@ const state = {
   roles: null,
   overview: null,
   tools: [], toolsLoaded: false,
+  // @doc REQ-036：工具管理页签与接口调用日志
+  toolLogs: { tab: 'tools', items: [], total: 0, kept: 0, failed: false, source: '', loaded: false },
   collect: null, collectSchema: null,
   models: [], modelsLoaded: false,
   screenPrompt: null, screenPromptDraft: null,
@@ -86,6 +88,7 @@ function resetCaches() {
   state.roles = null;
   state.overview = null;
   state.tools = []; state.toolsLoaded = false;
+  state.toolLogs = { tab: 'tools', items: [], total: 0, kept: 0, failed: false, source: '', loaded: false };
   state.collect = null; state.collectSchema = null;
   state.models = []; state.modelsLoaded = false;
   state.screenPrompt = null; state.screenPromptDraft = null;

@@ -2,14 +2,16 @@
 
 REQ-031 二期：启动 create_all 增加 breakdown_settings（单行，模型外键限制删除，提示词独立）、material_breakdowns（素材主键，fields/clips JSON）、material_summaries（独立一句话）、material_templates（素材唯一，名称/公式/标签快照、状态与复用次数）。两种生成记录都保存模型 ID、名称、系统提示词和时间，不修改原初筛表和旧素材。
 
+REQ-036：启动 create_all 增加 `tool_call_logs`（工具接口调用日志，字段级见第 20 节）；写入时自动清理，只保留最近 2000 条，不提供手动清空。
+
 | 项 | 内容 |
 |----|------|
 | 状态 | 已确认 |
 | 来源 | MySQL 8.0 库 `glint` 的 `SHOW CREATE TABLE` 实测结果；语义补充取自 `backend/app/models/`、`backend/app/seeds/`、`doc/tech/api.md` 第 1 节 |
-| 最后更新 | 2026-12-28 |
+| 最后更新 | 2026-12-30 |
 | 关联 | `GLINT_ARCHITECTURE.md`（第二章生产蓝图）、`doc/tech/api.md`、`doc/tech/decisions/ADR-001.md`、`doc/requirements/REQ-001.md`、`doc/requirements/REQ-008.md`、`doc/requirements/REQ-013.md`、`doc/requirements/REQ-022.md`、`doc/requirements/REQ-033.md`、`doc/tech/overview.md` |
 
-本文件登记首期落地的 13 张表，粒度到字段。字段类型、可空性、默认值、约束与索引一律以 DDL 为准；模型只用于补充字段语义与取值。DDL 里没有的约束、索引或枚举取值不写进本文件。REQ-033 新增的 `keyword_categories`、`keywords` 两张表见第 18、19 节：2026-12-28 重启生产 8000 后由 `create_all` 建表，已按 `SHOW CREATE TABLE` 复核字段、约束与索引。
+本文件登记首期落地的 13 张表，粒度到字段。字段类型、可空性、默认值、约束与索引一律以 DDL 为准；模型只用于补充字段语义与取值。DDL 里没有的约束、索引或枚举取值不写进本文件。REQ-033 新增的 `keyword_categories`、`keywords` 两张表见第 18、19 节：2026-12-28 重启生产 8000 后由 `create_all` 建表，已按 `SHOW CREATE TABLE` 复核字段、约束与索引。REQ-036 新增的 `tool_call_logs` 见第 20 节：2026-12-30 重启生产 8000 后由 `create_all` 建表，已按运行库反射复核字段与索引（未单独执行 `SHOW CREATE TABLE`）。
 
 ## 1. 概览
 
@@ -32,6 +34,7 @@ REQ-031 二期：启动 create_all 增加 breakdown_settings（单行，模型�
 | `screen_settings` | AI 初筛全局系统提示词，全表只保留一行（REQ-022 新建） | `id`（int 自增） | 无 | 无 |
 | `keyword_categories` | 关键词分类树（REQ-033 新建） | `id`（int 自增） | `parent_id + name`（`uq_keyword_categories_parent_name`） | `ix_keyword_categories_parent_id`（`parent_id`） |
 | `keywords` | 关键词条目（REQ-033 新建） | `id`（int 自增） | `category_id + keyword`（`uq_keywords_category_keyword`） | `ix_keywords_category_id`（`category_id`） |
+| `tool_call_logs` | 工具接口调用日志（REQ-036 新建） | `id`（int 自增） | 无 | `ix_tool_call_logs_source`（`source`） |
 
 ### 1.2 存储约定
 
@@ -658,6 +661,37 @@ AI 初筛全局系统提示词的配置表（REQ-022 新建），全表只保留
 - 唯一约束 `uq_keywords_category_keyword` 覆盖 `(category_id, keyword)`：同一分类下关键词唯一，不同分类可同名。
 - 普通索引 `ix_keywords_category_id` 覆盖 `category_id`；无外键。
 - 分类存在性由应用层校验；删除分类时若仍有属于该分类的关键词则拒绝删除。
+
+### 初始化数据
+
+只建表，不初始化任何数据。
+
+## 20. tool_call_logs（REQ-036 新建）
+
+工具接口调用日志表（`backend/app/models/tool_call_log.py` 的 `ToolCallLog`），每次调用记一条，成功与失败都记。2026-12-30 重启生产 8000 后由 `create_all` 建表，字段与索引已按运行库反射复核；引擎与字符集未单独用 `SHOW CREATE TABLE` 复核，沿用库默认。
+
+### 字段
+
+| 字段 | 类型 | 可空 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `id` | `int` | 否 | 无 | 主键，`AUTO_INCREMENT` |
+| `created_at` | `datetime` | 否 | 无 | 调用时间，模型 `default=utcnow`，落 naive UTC |
+| `source` | `varchar(16)` | 否 | 无 | `xhs_custom`（第三方小红书网关）/ `tikhub` |
+| `action` | `varchar(16)` | 否 | 无 | `search` / `detail` / `probe` / `collect` |
+| `target` | `varchar(255)` | 否 | 无 | 接口路径，不含域名与查询串 |
+| `request` | `varchar(500)` | 是 | `NULL` | 请求摘要（关键词与页码、`note_id`、探测入参名、采集参数紧凑 JSON），写入时截断到 500 字；不含凭据与 `xsec_token` |
+| `ok` | `tinyint(1)` | 否 | 无 | 是否成功 |
+| `http_status` | `int` | 是 | `NULL` | 上游 HTTP 状态码；网络异常为空 |
+| `upstream_code` | `varchar(64)` | 是 | `NULL` | 上游业务 code，取不到为空 |
+| `message` | `text` | 是 | `NULL` | 本系统日志信息：成功为结果摘要，失败为映射后的原因 |
+| `upstream_error` | `text` | 是 | `NULL` | 上游具体报错：响应体片段或网络异常文本，写入时截断到 500 字 |
+| `duration_ms` | `int` | 是 | `NULL` | 耗时毫秒 |
+
+### 约束与索引
+
+- 普通索引 `ix_tool_call_logs_source` 覆盖 `source`；无唯一约束、无外键。
+- 保留策略由 `backend/app/core/call_log.py` 在写入时执行：新增后若总行数超过 `KEEP = 2000`，删除 id 小于第 2000 条最新记录 id 的全部旧行；不提供手动清空接口。
+- 写日志使用独立会话，异常全部吞掉并只打服务日志，不影响采集、探测与测试连接。
 
 ### 初始化数据
 

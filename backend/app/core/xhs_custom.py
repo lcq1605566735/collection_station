@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from app.core import call_log
 from app.core.collector import CollectItem, PageResult
 from app.core.config import settings
 from app.core.db import utcnow
@@ -82,29 +83,118 @@ def _api_key() -> str:
     return (settings.XHS_API_KEY or "").strip()
 
 
-def _request(method: str, base_url: str, path: str, **kwargs: Any) -> dict[str, Any]:
+def _note_id(link: str) -> str:
+    """@doc REQ-036 R5：详情请求摘要只取 note_id，不带 xsec_token。"""
+    return str(link or "").split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+
+
+def _body_text(response: Any, payload: Any) -> str:
+    """@doc REQ-036 R3：上游报错取响应体片段，取不到 JSON 时退化为原始文本。"""
+    if payload is not None:
+        return call_log.compact(payload)
+    return str(getattr(response, "text", "") or "")
+
+
+def _summary(action: str, payload: dict[str, Any]) -> str:
+    """@doc REQ-036 R4：成功记录结果摘要。"""
+    if action == "search":
+        notes = payload.get("notes")
+        total = len(notes) if isinstance(notes, list) else 0
+        return f"返回 {total} 条笔记，has_more={'是' if payload.get('has_more') else '否'}"
+    if action == "detail":
+        note = payload.get("note")
+        kind = str(note.get("type") or "") if isinstance(note, dict) else ""
+        return f"笔记类型 {kind or '未知'}"
+    if action == "probe":
+        channels = payload.get("channels")
+        return f"首页频道 {len(channels) if isinstance(channels, list) else 0} 个"
+    return "调用成功"
+
+
+def _record(
+    action: str,
+    path: str,
+    request: Any,
+    started: float,
+    *,
+    ok: bool,
+    message: str,
+    http_status: int | None = None,
+    upstream_code: str | None = None,
+    upstream_error: str | None = None,
+) -> None:
+    call_log.record(
+        source="xhs_custom",
+        action=action,
+        target=path,
+        request=request,
+        ok=ok,
+        http_status=http_status,
+        upstream_code=upstream_code,
+        message=message,
+        upstream_error=upstream_error,
+        duration_ms=int((time.perf_counter() - started) * 1000),
+    )
+
+
+def _request(
+    method: str,
+    base_url: str,
+    path: str,
+    *,
+    action: str = "",
+    request: Any = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """@doc REQ-035/REQ-036：带 Bearer 调网关并映射错误码；每次调用写一条日志。"""
     key = _api_key()
     if not key:
         raise CustomError("未配置 XHS_API_KEY，未发起请求")
     url = f"{base_url.rstrip('/')}{path}"
+    started = time.perf_counter()
     try:
         response = httpx.request(
             method, url, headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT, **kwargs
         )
     except httpx.RequestError as exc:
-        raise CustomError(f"第三方网关不可达（{exc.__class__.__name__}）") from exc
+        reason = f"第三方网关不可达（{exc.__class__.__name__}）"
+        _record(
+            action, path, request, started, ok=False, message=reason,
+            upstream_error=f"{exc.__class__.__name__}: {exc}",
+        )
+        raise CustomError(reason) from exc
+    status = response.status_code
     try:
         payload = response.json()
     except ValueError as exc:
-        raise CustomError(f"第三方网关返回的不是 JSON（HTTP {response.status_code}）") from exc
+        reason = f"第三方网关返回的不是 JSON（HTTP {status}）"
+        _record(
+            action, path, request, started, ok=False, message=reason,
+            http_status=status, upstream_error=_body_text(response, None),
+        )
+        raise CustomError(reason) from exc
     if not isinstance(payload, dict):
-        raise CustomError("第三方网关返回结构异常")
-    if response.status_code == 200 and payload.get("success") is True:
+        reason = "第三方网关返回结构异常"
+        _record(
+            action, path, request, started, ok=False, message=reason,
+            http_status=status, upstream_error=_body_text(response, payload),
+        )
+        raise CustomError(reason)
+    if status == 200 and payload.get("success") is True:
+        _record(
+            action, path, request, started, ok=True, message=_summary(action, payload),
+            http_status=status,
+        )
         return payload
     code = str(payload.get("code") or "").strip()
     reason = _ERRORS.get(code)
     if reason is None:
-        reason = f"第三方网关返回 HTTP {response.status_code}" + (f"（{code}）" if code else "")
+        reason = f"第三方网关返回 HTTP {status}" + (f"（{code}）" if code else "")
+    _record(
+        action, path, request, started, ok=False, message=reason,
+        http_status=status, upstream_code=code or None,
+        upstream_error=_body_text(response, payload),
+    )
     raise CustomError(reason, code)
 
 
@@ -158,7 +248,10 @@ def _detail(base_url: str, link: str) -> dict[str, Any] | None:
         return None
     time.sleep(DETAIL_INTERVAL)
     try:
-        payload = _request("POST", base_url, DETAIL_PATH, json={"url": link})
+        payload = _request(
+            "POST", base_url, DETAIL_PATH,
+            action="detail", request=_note_id(link), json={"url": link},
+        )
     except CustomError:
         # 详情失败不中断本页：保留搜索层字段
         return None
@@ -215,13 +308,18 @@ def search_page(
     search_id = str(state.get("search_id") or "").strip()
     if search_id:
         body["search_id"] = search_id
+    summary = {"keyword": keyword, "page": page}
     try:
-        payload = _request("POST", base_url, SEARCH_PATH, json=body)
+        payload = _request(
+            "POST", base_url, SEARCH_PATH, action="search", request=summary, json=body
+        )
     except CustomError as exc:
         if exc.code not in RETRY_CODES:
             raise
         time.sleep(RETRY_INTERVAL)
-        payload = _request("POST", base_url, SEARCH_PATH, json=body)
+        payload = _request(
+            "POST", base_url, SEARCH_PATH, action="search", request=summary, json=body
+        )
     items: list[CollectItem] = []
     for note in payload.get("notes") or []:
         if not isinstance(note, dict):
@@ -253,7 +351,7 @@ def check_service(config: dict[str, Any]) -> tuple[str, str]:
         return "未配置 XHS_API_KEY，未发起请求", "down"
     base_url = str(config.get("baseUrl") or "").strip() or DEFAULT_BASE_URL
     try:
-        payload = _request("GET", base_url, CHANNELS_PATH)
+        payload = _request("GET", base_url, CHANNELS_PATH, action="probe", request="首页频道")
     except CustomError as exc:
         return str(exc), "down"
     channels = payload.get("channels")

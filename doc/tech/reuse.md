@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 复用清单
 
-最后更新：2026-12-29
+最后更新：2026-12-30
 
 新增同类实现前必须先查本表。表内已有的能力禁止重复造轮子，确需新建时在决策记录中说明理由。
 
@@ -33,6 +33,7 @@
 | `assets/js/review.js` | 可见入库入口、合格项筛选与提交锁 | `revIngestButton()` `revIngestable()` `revToolbarHtml()` `revIngestModal()` `H['rev-ingest']` | library.write 可见；REQ-023 起凡未入库项都可入库（不再要求已保存 `human.status=ok`），已入库、提交中、无可入库项时禁用并说明；失败保留选择，成功刷新审核/素材并失效缓存；前端锁不替代后端事务 | REQ-018、REQ-023 |
 | `assets/js/review.js` | 删除确认弹窗、顶部结果条与确认按钮焦点 | `revDeletable()` `revDeleteModal()` `revNoticeHtml()` `revPatchNotice()` `revSetNotice()` `revSkipLines()` `revFocusConfirm()` `H['rev-delete-open']` `H['rev-delete-submit']` `H['rev-notice-clear']` | 行内、工具栏批量与抽屉三处删除共用同一个确认框（REQ-024，原批量丢弃弹窗已移除）；无可删项时不弹窗，改写结果条；弹窗预列前 8 条并提示删除后不可恢复、已入库素材不受影响、批次「已采」条数不变，打开后焦点移到确认按钮；提交期间禁用按钮，失败保留弹窗与选择，成功刷新列表与计数；结果条常驻「已删除 N 条」与跳过原因，点「知道了」清空 | REQ-024、REQ-023、BUG-008 |
 | `assets/js/core.js` | 点赞、评论、转发统一指标 | `engagementHtml(stats, detail, showComments, showCollects)`（双库 showMaterial 默认加载评论，指标关闭折叠按钮、显示平台收藏；detailMedia 复用 coverImage） | 素材库/审核五视图共用；复用 fmt 和完整数字，0 保留，缺失/非法/负值显示未知，不伪造为零 | REQ-016 |
+| `assets/js/manage.js` | 工具管理页签与接口调用日志列表 | `TOOL_TABS` `loadToolLogs()` `toolLogsReload()` `toolLogRowHtml()` `toolLogsHtml()` `H['tool-tab']` `H['tool-log-refresh']` `CHANGE_HANDLERS['tool-log-failed']` `CHANGE_HANDLERS['tool-log-source']` | 页签与日志状态在 `core.js` 的 `state.toolLogs`，切换账号时随 `resetCaches()` 重置；只读，不提供清空；失败时同时展示本系统原因与上游报错 | REQ-036 |
 | `assets/js/manage.js` | 批次诊断与计数展示 | `BATCH_STOP_REASON` `BATCH_JOB_STATUS` `batchCountsText()` `batchDiagnosticsHtml()` | 历史 null 显示未保存原因；已采/上限与累计处理次数分开；动态文本经 esc，completeHistory=false 提示部分历史 | BUG-007 |
 | `assets/js/manage.js` | 批次列表提示与失败批次删除 | `batchNoticeHtml()` `batchReload()` `H['batch-delete']` `H['confirm-delete-batch']` | 仅 `status === 'failed'` 且 `can('collect.run')` 的行显示删除；二次确认不可省，取消不发请求；删除后 `batchReload()`，当前页仅剩一条且 `page > 1` 时回退页码 | REQ-021 |
 | `assets/js/rules.js` | 匹配规则区块（规则名称 + 词条 chips、增删规则与词条、前端上限校验、提交前规范化） | `matchRulesSet(scope, rules)` `matchRulesGet(scope)` `matchRulesCheck(rules)` `matchRulesPayload(rules)` `matchRulesHtml(scope)` `matchRulesRefresh(scope)` `H['rules-add']` `H['rules-del']` `H['rules-term-add']` `H['rules-term-del']` | 新建采集用 scope `collect`、条件预设弹窗用 scope `preset`；事件走 core.js 的全局委托，动态重绘节点无需再绑；上限与后端 `match_rules.py` 一致（20 条 / 30 词 / 30 字） | REQ-032 |
@@ -71,6 +72,8 @@
 | `backend/app/core/worker.py` | 批次翻页、过滤、去重、诊断、初筛与暂停续采 | `run_batch` `_collect` `_insert_item` `_count` `_save_diagnostics` `_cursor_key` `_pause_job` `_finalize` | has_more 与游标推进/循环保护；各关键词独立预算，暂停继续不重置；异常/预算/停滞明确 partial_done/failed，暂停不结单；新任务写入及继续由隔离测试验证 | REQ-013、REQ-014、BUG-007 |
 | `backend/app/core/config.py` | 有界采集页预算与第三方小红书网关凭据 | `Settings.COLLECT_MAX_PAGES`、`Settings.XHS_API_KEY` | 页预算默认 20，范围 1–100，首次执行快照到 diagnostics.pageLimit，不提高生产默认预算；`XHS_API_KEY` 只从环境变量读取，不入库、不回显 | BUG-007、REQ-035 |
 | `backend/app/core/xhs_custom.py` | 第三方小红书网关的搜索、笔记详情与连通性探测 | `search_page(base_url, conds, state, thresholds)` `check_service(config)` `count(value)` `_request()` | 凭据只读 `Settings.XHS_API_KEY`，请求不传 `account_id`；搜索层只有点赞数，评论与转发阈值在详情回来后判定；仅 `upstream_risk_control` 降频重试一次；未配置凭据时不发请求 | REQ-035 |
+| `backend/app/core/call_log.py` | 工具接口调用日志写入 | `record(source=, action=, target=, request=, ok=, http_status=, upstream_code=, message=, upstream_error=, duration_ms=)` `compact(value)` `KEEP` | 独立会话写入，异常全部吞掉并只打服务日志，不影响采集、探测与测试连接；写入后超过 `KEEP = 2000` 条即清理旧行；文本截断 500 字；凭据与 `xsec_token` 由调用方不入参 | REQ-036 |
+| `backend/app/models/tool_call_log.py` | 工具接口调用日志表模型 | `ToolCallLog` | 只用 SQLite 与 MySQL 通用类型；由启动 `create_all` 建表；只保留最近 2000 条 | REQ-036 |
 | `backend/app/models/job.py` | 诊断 JSON 与续采检查点持久化 | `CollectJob`、`diagnostics` | 生产列已由主代理迁移；历史 SQL NULL 不回填，更新时替换 JSON 对象，不保存上游原始响应或鉴权头 | BUG-007 |
 | `backend/app/routers/collect.py` | 列表/详情诊断白名单与历史兼容 | `diagnostics_out` `batch_out` | 不返回内部 state/seenCursors/错误细节；读取不回填，列表批量查子任务；batch.total 是上限，job.total 是累计处理次数 | BUG-007 |
 | `backend/app/core/viral.py` | 页面与开放 API 共用笔记入库 | `import_note` | 按笔记 ID 去重，复用素材，封面与正文分离 | REQ-031 |

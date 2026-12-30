@@ -2,12 +2,13 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import search_catalog
+from app.core.call_log import KEEP as LOG_KEEP
 from app.core.config import settings
 from app.core.db import get_db, utcnow
 from app.core.deps import require_perm
@@ -16,6 +17,7 @@ from app.core import xhs_custom
 from app.core.tikhub import probe_search
 from app.models.platform import Platform
 from app.models.tool import Tool
+from app.models.tool_call_log import ToolCallLog
 from app.models.user import User
 
 router = APIRouter(tags=["tools"])
@@ -119,6 +121,47 @@ def list_tools(
     if platform:
         stmt = stmt.where(Tool.platform == platform)
     return ok([_tool_out(tool) for tool in db.scalars(stmt).all()])
+
+
+@router.get("/tools/logs")
+def list_tool_logs(
+    limit: int = Query(100, ge=1, le=500),
+    failed: bool = Query(False),
+    source: str | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_perm("tools.manage")),
+) -> dict:
+    """@doc REQ-036 R8：工具接口调用日志，最新在前；只读，不提供清空。"""
+    stmt = select(ToolCallLog)
+    if failed:
+        stmt = stmt.where(ToolCallLog.ok.is_(False))
+    if source:
+        stmt = stmt.where(ToolCallLog.source == source)
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    rows = db.scalars(stmt.order_by(ToolCallLog.id.desc()).limit(limit)).all()
+    return ok(
+        {
+            "items": [
+                {
+                    "id": row.id,
+                    "createdAt": _iso(row.created_at),
+                    "source": row.source,
+                    "action": row.action,
+                    "target": row.target,
+                    "request": row.request,
+                    "ok": row.ok,
+                    "httpStatus": row.http_status,
+                    "upstreamCode": row.upstream_code,
+                    "message": row.message,
+                    "upstreamError": row.upstream_error,
+                    "durationMs": row.duration_ms,
+                }
+                for row in rows
+            ],
+            "total": total,
+            "kept": LOG_KEEP,
+        }
+    )
 
 
 @router.post("/tools")

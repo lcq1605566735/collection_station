@@ -11,6 +11,7 @@ from app.models.role import Role
 from app.models.screen_setting import ScreenSetting
 from app.models.tag import Tag
 from app.models.tool import Tool
+from app.models.tool_call_log import ToolCallLog
 from app.models.user import User
 
 __all__ = [
@@ -28,5 +29,6 @@ __all__ = [
     "ScreenSetting",
     "Tag",
     "Tool",
+    "ToolCallLog",
     "User",
 ]
