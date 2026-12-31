@@ -98,6 +98,46 @@ def video_material(db):
     return material
 
 
+@pytest.fixture
+def article_material(db):
+    material = db.scalar(select(Material).order_by(Material.id))
+    material.video = None
+    material.media = MaterialMedia(viral_note_id="article-1", source_url="https://www.xiaohongshu.com/explore/probe",
+                                   collects=0)
+    db.commit()
+    return material
+
+
+def test_probe_judges_video_without_video_row(client, db, auth_headers, chat, pipeline, article_material, monkeypatch):
+    monkeypatch.setattr(video_parse, "probe", lambda link: dict(PARSED))
+    path = f"{MATERIALS}/{article_material.id}/breakdown"
+    client.headers.update(auth_headers)
+    data = submit(client, path)
+    assert data["task"] is None
+    assert data["clips"]["visual"] is True
+    assert data["clips"]["analysis"]["解析结果"] == {"标题": "解析标题", "作者": "解析作者"}
+    assert pipeline["download"]["url"] == PARSED["video_url"]
+    assert [part["type"] for part in chat.call_args.kwargs["json"]["messages"][1]["content"]] == ["text", "image_url"]
+    assert_clean()
+
+
+@pytest.mark.parametrize("probed", [
+    {"video_url": "", "title": "图集", "author": "", "cover_url": "", "images": ["https://cdn.example.invalid/i.jpg"]},
+    None,
+])
+def test_probe_non_video_stays_text(client, db, auth_headers, chat, pipeline, article_material, monkeypatch, probed):
+    monkeypatch.setattr(video_parse, "probe", lambda link: probed)
+    chat.return_value = reply(json.dumps(ARTICLE))
+    path = f"{MATERIALS}/{article_material.id}/breakdown"
+    client.headers.update(auth_headers)
+    data = submit(client, path)
+    # 图集或解析不了都不算失败：按现有图文拆解走，不下载、不抽帧
+    assert data["task"] is None and data["clips"] is None and data["fields"] == ARTICLE
+    assert "download" not in pipeline and "frames" not in pipeline
+    assert isinstance(chat.call_args.kwargs["json"]["messages"][1]["content"], str)
+    assert_clean()
+
+
 def test_video_pipeline_persists_evidence(client, db, auth_headers, chat, pipeline, video_material):
     path = f"{MATERIALS}/{video_material.id}/breakdown"
     client.headers.update(auth_headers)
@@ -254,6 +294,7 @@ def test_stage_exposed_only_while_running(client, db, auth_headers):
 
 
 def test_parse_maps_payload_and_errors(monkeypatch):
+    monkeypatch.setattr(settings, "PARSE_VIDEO_BASE_URL", "http://parse.invalid")
     monkeypatch.setattr(video_parse, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr(video_parse, "sleep", lambda seconds: None)
     payload = {"status": "success", "data": {
@@ -284,6 +325,7 @@ def test_parse_maps_payload_and_errors(monkeypatch):
 
 
 def test_parse_retries_on_rate_limit(monkeypatch):
+    monkeypatch.setattr(settings, "PARSE_VIDEO_BASE_URL", "http://parse.invalid")
     monkeypatch.setattr(video_parse, "MIN_INTERVAL", 0.0)
     monkeypatch.setattr(video_parse, "sleep", lambda seconds: None)
     limited = httpx.Response(429, headers={"Retry-After": "1"},
@@ -301,6 +343,7 @@ def test_parse_retries_on_rate_limit(monkeypatch):
 
 def test_parse_queue_waits_between_calls(monkeypatch):
     waits = []
+    monkeypatch.setattr(settings, "PARSE_VIDEO_BASE_URL", "http://parse.invalid")
     monkeypatch.setattr(video_parse, "MIN_INTERVAL", 1.0)
     monkeypatch.setattr(video_parse, "_next_at", 0.0)
     monkeypatch.setattr(video_parse, "sleep", lambda seconds: waits.append(seconds))
@@ -310,6 +353,22 @@ def test_parse_queue_waits_between_calls(monkeypatch):
         video_parse.parse("https://www.bilibili.com/video/BV1")
     # 第一次不等，之后每次都等到距上次请求满 1 秒
     assert len(waits) == 2 and all(0 < value <= 1.0 for value in waits)
+
+
+def test_probe_returns_none_or_empty_video(monkeypatch):
+    monkeypatch.setattr(settings, "PARSE_VIDEO_BASE_URL", "http://parse.invalid")
+    monkeypatch.setattr(video_parse, "MIN_INTERVAL", 0.0)
+    monkeypatch.setattr(video_parse, "sleep", lambda seconds: None)
+    get = Mock(return_value=httpx.Response(400, json={"status": "error", "error": {"code": "UNSUPPORTED_URL"}}))
+    monkeypatch.setattr(httpx, "get", get)
+    assert video_parse.probe("https://example.invalid/x") is None
+    get.return_value = httpx.Response(200, json={"status": "success", "data": {
+        "title": "图集", "images": [{"url": "https://cdn.example.invalid/i.jpg"}]}})
+    assert video_parse.probe("https://www.xiaohongshu.com/explore/x") == {
+        "video_url": "", "title": "图集", "author": "", "cover_url": "", "images": ["https://cdn.example.invalid/i.jpg"],
+    }
+    monkeypatch.setattr(settings, "PARSE_VIDEO_BASE_URL", "")
+    assert video_parse.probe("https://www.xiaohongshu.com/explore/x") is None
 
 
 def _client(monkeypatch, handler):

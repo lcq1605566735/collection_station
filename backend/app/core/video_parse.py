@@ -58,7 +58,8 @@ def _request(base: str, text: str) -> httpx.Response:
         fail("视频解析服务不可用，请确认 parse-video 已启动", status=502)
 
 
-def _result(response: httpx.Response) -> dict:
+def _data(response: httpx.Response) -> dict:
+    """校验信封并返回 data；服务级问题（不可用、限流、链接不支持、响应异常）抛 ApiError。"""
     try:
         payload = response.json()
     except ValueError:
@@ -76,13 +77,17 @@ def _result(response: httpx.Response) -> dict:
     data = payload.get("data")
     if not isinstance(data, dict):
         fail("视频解析服务响应异常", status=502)
-    video_url = data.get("video_url")
-    if not (isinstance(video_url, str) and video_url.strip().lower().startswith(("http://", "https://"))):
-        fail("解析结果没有视频直链（可能是图集或直播）", status=502)
+    return data
+
+
+def _fields(data: dict) -> dict:
+    """归一化解析结果；图集或直播没有 video_url，返回空串由调用方判断内容类型。"""
     author = data.get("author") if isinstance(data.get("author"), dict) else {}
     images = data.get("images") if isinstance(data.get("images"), list) else []
+    video_url = data.get("video_url")
+    usable = isinstance(video_url, str) and video_url.strip().lower().startswith(("http://", "https://"))
     return {
-        "video_url": video_url.strip(),
+        "video_url": video_url.strip() if usable else "",
         "title": str(data.get("title") or "").strip(),
         "author": str(author.get("name") or "").strip(),
         "cover_url": str(data.get("cover_url") or "").strip(),
@@ -90,15 +95,40 @@ def _result(response: httpx.Response) -> dict:
     }
 
 
-def parse(text: str) -> dict:
-    """调 parse-video 解析链接或分享文案，返回 video_url / title / author / cover_url / images。"""
-    base = (settings.PARSE_VIDEO_BASE_URL or "").strip().rstrip("/")
-    if not base:
-        fail("未配置视频解析服务地址", status=400)
+def _result(response: httpx.Response) -> dict:
+    fields = _fields(_data(response))
+    if not fields["video_url"]:
+        fail("解析结果没有视频直链（可能是图集或直播）", status=502)
+    return fields
+
+
+def _fetch(base: str, text: str) -> httpx.Response:
     for attempt in range(MAX_RETRIES + 1):
         _wait_turn()
         response = _request(base, text)
         if response.status_code != 429 or attempt == MAX_RETRIES:
             break
         sleep(_retry_after(response))
-    return _result(response)
+    return response
+
+
+def parse(text: str) -> dict:
+    """严格解析：必须拿到视频直链，否则按解析阶段失败。"""
+    base = (settings.PARSE_VIDEO_BASE_URL or "").strip().rstrip("/")
+    if not base:
+        fail("未配置视频解析服务地址", status=400)
+    return _result(_fetch(base, text))
+
+
+def probe(text: str) -> dict | None:
+    """探测内容类型：返回解析结果（video_url 为空表示图集）。
+
+    服务不可用、链接无法识别或探测过程出现任何异常都返回 None，由调用方回退文本拆解，不让探测影响拆解。
+    """
+    base = (settings.PARSE_VIDEO_BASE_URL or "").strip().rstrip("/")
+    if not base:
+        return None
+    try:
+        return _fields(_data(_fetch(base, text)))
+    except Exception:
+        return None

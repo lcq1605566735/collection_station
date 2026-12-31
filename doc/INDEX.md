@@ -423,4 +423,7 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-31 | 修改 | `assets/js/breakdown.js` `assets/js/library.js` | 拆解中显示当前阶段、列表徽标带阶段、结果页展示本地分析证据与「未做画面分析」提示 | REQ-037 |
 | 2026-12-31 | 修改 | `doc/tech/api.md` `doc/tech/database.md` `doc/structure/backend.md` `doc/structure/_index.md` `doc/tech/reuse.md` `doc/requirements/REQ-037.md` | 登记 `stage` 字段、`clips` 的 `visual` / `analysis`、四个新模块与设置项、页面改动、验收结果与未验证项 | REQ-037 |
 | 2026-12-31 | 修改 | `doc/requirements/REQ-037.md` | 补充 R14：图文与视频共用「模型管理」里的爆款拆解模型与系统提示词，不新增视频专用模型或提示词 | REQ-037 |
+| 2026-12-31 | 修改 | `backend/app/core/video_parse.py` `backend/app/core/breakdown.py` `backend/tests/test_video_breakdown.py` `backend/tests/conftest.py` | 拆解前按内容判定图文还是视频：素材已存直链按视频，否则调 parse-video，解析出视频直链按视频、只解析出图集按图文；解析不了时已有视频记录的按解析阶段失败，否则回退文本拆解；新增 `probe()` 探测与判定用例，测试不连本机 parse-video | REQ-037 |
+| 2026-12-31 | 修改 | `doc/tech/api.md` `doc/structure/backend.md` `doc/tech/reuse.md` `doc/requirements/REQ-037.md` | 登记 R15 内容类型判定、`probe()`、判定顺序与验收 A8 | REQ-037 |
+| 2026-12-31 | 验收 | `doc/requirements/REQ-037.md` | 内容类型判定：定向 42 passed、全量 656 passed、7 skipped；`check-docs.ps1` 通过；真实探测 2 条链接（库内 1 条没有视频记录的抖音素材判定为视频、1 条 B 站链接判定为视频）；生产 8000 已重启，临时根目录为空；未写库、未建批次、未做浏览器页面验收 | REQ-037 |
 | 2026-12-31 | 验收 | `doc/requirements/REQ-037.md` | 定向 38 passed、全量 652 passed、7 skipped；`node --check` 两个脚本与 `check-docs.ps1` 通过；1 条真实链接完成解析、下载、分析、抽帧并清空临时目录，1 次多模态调用确认模型接受图片输入；生产 8000 已重启，只读冒烟正常，服务日志无 `upsig` / `deadline`；未建批次、未写审核数据、未做浏览器页面验收 | REQ-037 |

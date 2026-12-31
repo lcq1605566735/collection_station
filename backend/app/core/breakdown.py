@@ -81,22 +81,31 @@ class _VideoJob:
 
 
 def _video_job(material: Material) -> _VideoJob | None:
-    """视频来源两条：素材已存直链直接下载，否则用素材链接或分享文案调 parse-video。
+    """按内容判定走视频管线还是文本拆解，返回 None 表示按文本拆解。
 
-    既没有直链也没有链接时返回 None，沿用纯文本拆解；任何失败都在这里清理临时目录后抛出。
+    判定顺序：素材已存直链 → 视频；否则用素材链接或分享文案调 parse-video，拿到视频直链 → 视频，
+    只拿到图集 → 图文；解析不了时，素材已有视频记录的按解析阶段失败，否则回退文本拆解。
+    既没有直链也没有链接时返回 None。下载、分析、抽帧任一失败都在这里清理临时目录后抛出。
     """
     direct = (material.video.video_url or "").strip() if material.video else ""
     link = ((material.media.source_url if material.media else None) or material.url or "").strip()
     if not direct and not link:
         return None
+    parsed = None
+    if not direct:
+        set_stage(material.id, "parse")
+        if material.video:
+            parsed = video_parse.parse(link)
+        else:
+            # @doc REQ-037 R15：没有视频记录的素材也要看内容，解析出视频直链才走视频拆解
+            parsed = video_parse.probe(link)
+            if not parsed or not parsed["video_url"]:
+                set_stage(material.id, None)
+                return None
+        direct = parsed["video_url"]
     job = _VideoJob(material.id)
     try:
         referer = video_fetch.referer_for(material.platform, link)
-        parsed = None
-        if not direct:
-            set_stage(material.id, "parse")
-            parsed = video_parse.parse(link)
-            direct = parsed["video_url"]
         set_stage(material.id, "download")
         try:
             video = video_fetch.download(direct, job.directory / "video.mp4", referer)
@@ -270,9 +279,9 @@ def _generate(db: Session, material: Material, summary: bool, duration: float | 
         if summary:
             prompt = SUMMARY_PROMPT + "\n" + TEXT_ONLY
         else:
-            video = bool(material.video)
-            if video:
-                job = _video_job(material)
+            job = _video_job(material)
+            # @doc REQ-037 R15：按内容判定类型，解析出视频直链的素材即使没有视频记录也按视频拆解
+            video = bool(material.video) or job is not None
             # @doc REQ-037 R12：时长优先用 ffprobe 实测值
             if job and job.duration:
                 duration = job.duration
