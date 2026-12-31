@@ -4,11 +4,13 @@ REQ-031 二期：启动 create_all 增加 breakdown_settings（单行，模型�
 
 REQ-036：启动 create_all 增加 `tool_call_logs`（工具接口调用日志，字段级见第 20 节）；写入时自动清理，只保留最近 2000 条，不提供手动清空。
 
+REQ-037：无新表、无新列。视频拆解证据写在既有 `material_breakdowns.clips` JSON 里（新增 `visual`、`analysis` 两个键）；阶段进度只在进程内维护、不落库，失败原因带阶段前缀写进既有 `material_breakdown_tasks.error`。
+
 | 项 | 内容 |
 |----|------|
 | 状态 | 已确认 |
 | 来源 | MySQL 8.0 库 `glint` 的 `SHOW CREATE TABLE` 实测结果；语义补充取自 `backend/app/models/`、`backend/app/seeds/`、`doc/tech/api.md` 第 1 节 |
-| 最后更新 | 2026-12-30 |
+| 最后更新 | 2026-12-31 |
 | 关联 | `GLINT_ARCHITECTURE.md`（第二章生产蓝图）、`doc/tech/api.md`、`doc/tech/decisions/ADR-001.md`、`doc/requirements/REQ-001.md`、`doc/requirements/REQ-008.md`、`doc/requirements/REQ-013.md`、`doc/requirements/REQ-022.md`、`doc/requirements/REQ-033.md`、`doc/tech/overview.md` |
 
 本文件登记首期落地的 13 张表，粒度到字段。字段类型、可空性、默认值、约束与索引一律以 DDL 为准；模型只用于补充字段语义与取值。DDL 里没有的约束、索引或枚举取值不写进本文件。REQ-033 新增的 `keyword_categories`、`keywords` 两张表见第 18、19 节：2026-12-28 重启生产 8000 后由 `create_all` 建表，已按 `SHOW CREATE TABLE` 复核字段、约束与索引。REQ-036 新增的 `tool_call_logs` 见第 20 节：2026-12-30 重启生产 8000 后由 `create_all` 建表，已按运行库反射复核字段与索引（未单独执行 `SHOW CREATE TABLE`）。

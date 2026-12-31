@@ -3,6 +3,9 @@ const BD_COMMON = [['topic','选题层'], ['hook','钩子层'], ['structure','�
 const BD_VIDEO = [['first3','开头 3 秒'], ['density','信息密度曲线'], ['emotion','情绪曲线与爽点位置'], ['editing','节奏与剪辑'], ['audiovisual','视听语言'], ['persona','人设与出镜'], ['ending','结尾设计']];
 const BD_ARTICLE = [['headline','标题与首图'], ['layout','排版与扫读路径'], ['density','信息结构与密度'], ['images','图片的信息功能'], ['value','获得感与收藏价值'], ['search','搜索与长尾'], ['comments','评论区与正文关系']];
 const BD_TABS = { tasks: '拆解任务列表', results: '拆解结果', templates: '模板库' };
+/* REQ-037：视频拆解阶段进度，与后端 STAGE_LABELS 对应 */
+const BD_STAGES = { parse: '解析', download: '下载', analyze: '分析', frames: '抽帧', model: '模型', persist: '落库' };
+const bdStage = task => (task?.stage && BD_STAGES[task.stage] ? ` · ${BD_STAGES[task.stage]}` : '');
 function bdRoute() {
   const [, , name, id, page] = location.hash.split('/');
   return { tab: Object.hasOwn(BD_TABS, name) ? name : 'tasks', id: /^\d+$/.test(id) ? id : null,
@@ -134,6 +137,29 @@ function bdClip(s, row) {
   </button>`;
 }
 
+function bdEvidence(result) {
+  const clips = result?.clips;
+  const analysis = clips?.analysis;
+  if (!analysis) return '';
+  const meta = analysis['视频元数据'] || {};
+  const video = meta['视频'] || {};
+  const audio = meta['音频'];
+  const loudness = analysis['音量（dB）'] || {};
+  const cuts = analysis['场景切点（秒）'] || [];
+  const times = analysis['抽帧时间点（秒）'] || [];
+  const parts = [
+    video['编码'] ? `${esc(video['编码'])} ${esc(video['宽'])}×${esc(video['高'])} ${esc(video['帧率'])}fps` : '',
+    audio ? `${esc(audio['编码'])} ${esc(audio['采样率'])}Hz` : '无音轨',
+    `切点 ${cuts.length} 个`,
+    loudness['平均'] != null ? `音量 ${loudness['平均']} / ${loudness['最大']} dB` : '',
+    `抽帧 ${times.length} 帧`,
+  ].filter(Boolean);
+  const visual = clips.visual === false
+    ? `<p role="alert">未做画面分析：${esc(analysis['画面分析'] || '拆解模型不支持图片输入')}</p>` : '';
+  return `<section class="card bd-preview"><div class="bd-info"><strong>本地分析证据</strong><p>${parts.join(' · ')}</p>
+    <p>${esc(analysis['画面拼图'] || '')}</p>${visual}</div></section>`;
+}
+
 function breakdownView() {
   const s = state.breakdown;
   const { tab, id, page: originPage } = bdRoute();
@@ -149,7 +175,7 @@ function breakdownView() {
     if (!items.length && page > 1) return head + `<div class="card empty"><a class="btn" href="#/breakdown/${tab}">本页已无记录，返回首页</a></div>`;
     if (!items.length) return head + `<div class="card empty"><h4>${pending ? '暂无拆解中的任务' : '暂无拆解结果'}</h4><p>${pending ? '在素材库或爆款库点击「一键爆款拆解」并开始拆解后，任务会显示在这里。' : '拆解完成后，结果会出现在这里，可查看分析并提炼模板。'}</p></div>`;
     const rows = items.map(m => {
-      const [color, label] = pending ? ['warn', '拆解中'] : ['ok', '已拆解'];
+      const [color, label] = pending ? ['warn', '拆解中' + bdStage(m.task)] : ['ok', '已拆解'];
       return `<div class="bd-row"><div class="bd-info"><strong>${esc(m.title || '无标题')}</strong>
       <p>${esc(platformOf(m.platform).name)} · ${esc(m.author || '未知账号')} · ${m.isVideo || m.videoUrl ? '视频' : '图文'} · ${m.viral ? '爆款库' : '素材库'}</p>${bdTiming(m)}</div>
       <div class="bd-actions"><span class="badge ${color}">${label}</span><a class="btn btn-sm" href="#/breakdown/${tab}/${encodeURIComponent(m.id)}${page > 1 ? `/${page}` : ''}">${pending ? '查看进度' : '查看结果'}</a></div></div>`;
@@ -166,11 +192,11 @@ function breakdownView() {
   const manual = video && (!result.fields || s.upgrade) && task?.status !== 'running' ? `<div class="card bd-source"><label for="bd-duration">视频时长（秒） · 用于定位前 3 秒及每 5 秒片段，留空则不分段。</label>
     <input class="input" style="width:130px" id="bd-duration" type="number" min="0.01" step="any" placeholder="视频秒数" value="${s.duration || ''}" ${busy ? 'disabled' : ''}></div>` : '';
   const preview = item.content || item.coverUrl || item.images?.length || video ? `<details class="card bd-preview"><summary>查看原始素材</summary>${item.content ? `<p>${esc(item.content)}</p>` : ''}${detailMedia(item)}</details>` : '';
-  const top = head + source + preview + manual;
+  const top = head + source + preview + manual + bdEvidence(result);
   const fields = result.fields;
   const disabled = busy || !can('library.write') ? 'disabled' : '';
   const focus = video ? '视频 · 时间维度' : '图文 · 空间维度';
-  if (task?.status === 'running') return top + `<section class="card empty" role="status"><h4>拆解中…</h4><p>模型正在分析，完成后会自动进入拆解结果，也可返回列表稍后查看。</p></section>`;
+  if (task?.status === 'running') return top + `<section class="card empty" role="status"><h4>拆解中…</h4><p>当前阶段${bdStage(task) || '：排队中'}。</p><p>模型正在分析，完成后会自动进入拆解结果，也可返回列表稍后查看。</p></section>`;
   if (!fields || s.upgrade) return top + `<section class="card bd-source"><div class="bd-info"><h3>通用六层 + ${focus}</h3>
     ${task?.status === 'failed' ? `<p role="alert">上次拆解失败：${esc(task.error || '未知原因')}，可重新提交。</p>` : ''}
     ${s.upgrade ? '<p>重新拆解成功后将替换旧结果，已保存的模板不会改变。</p>' : ''}

@@ -133,7 +133,7 @@ function breakdownButton(m) {
 function decompositionBadge(m) {
   const task = m.task;
   if (!m.viral && !m.decomposed && !task) return '';
-  const [cls, text] = task?.status === 'running' ? ['warn', '拆解中'] : task && !m.decomposed ? ['fail', '拆解失败']
+  const [cls, text] = task?.status === 'running' ? ['warn', '拆解中' + bdStage(task)] : task && !m.decomposed ? ['fail', '拆解失败']
     : m.decomposed ? ['ok', '已拆解'] : ['idle', '待拆解'];
   return `<span class="badge no-dot ${cls}">${text}</span>`;
 }

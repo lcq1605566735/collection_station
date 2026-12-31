@@ -43,6 +43,14 @@ def chat(db, monkeypatch):
     return mock
 
 
+@pytest.fixture
+def no_video_job(monkeypatch):
+    """@doc REQ-037：视频管线在 test_video_breakdown.py 覆盖，这里固定走纯文本拆解。"""
+    from app.core import breakdown
+
+    monkeypatch.setattr(breakdown, "_video_job", lambda material: None)
+
+
 def submit(client, path, **body):
     """提交拆解任务：后台任务在 TestClient 返回前已跑完，随后 GET 取最终状态。"""
     response = client.post(path, json=body)
@@ -70,7 +78,7 @@ def test_legacy_upgrade(client, db, auth_headers, chat):
     assert chat.call_count == 2
 
 
-def test_video_summary_filters_and_idempotency(client, db, auth_headers, chat):
+def test_video_summary_filters_and_idempotency(client, db, auth_headers, chat, no_video_job):
     material = db.scalar(select(Material).order_by(Material.collected_at, Material.id))
     material.video = MaterialVideo(video_url=None)
     material.media = MaterialMedia(viral_note_id="abc", source_url="https://example.invalid", collects=25)
@@ -153,7 +161,7 @@ def test_article_template_lifecycle(client, db, auth_headers, chat):
     (2, {"duration": 2, "first3": [0, 2], "segments": [[0, 2]]}),
     (10, {"duration": 10, "first3": [0, 3], "segments": [[0, 5], [5, 10]]}),
 ])
-def test_video_segments(client, db, auth_headers, chat, duration, clips):
+def test_video_segments(client, db, auth_headers, chat, no_video_job, duration, clips):
     material = db.scalar(select(Material))
     material.video = MaterialVideo(video_url=None)
     db.commit()

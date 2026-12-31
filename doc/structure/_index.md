@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 功能到文件反向索引
 
-最后核对时间：2026-12-30
+最后核对时间：2026-12-31
 
 修 bug 与改功能的第一入口。覆盖所有用户可感知的功能。
 
@@ -8,6 +8,7 @@
 |------|----------|----------|------|
 | 登录与角色切换；REQ-029 起登录页为左右分栏（左栏品牌标识、文案与封面拼贴，右栏登录卡片），配色沿用 REQ-028 | `assets/js/core.js` | `assets/data.js` `assets/styles.css` | REQ-003、REQ-028、REQ-029 |
 | 后台拆解任务及计时、六层与分类型结果、内嵌模板管理与环节配置 | `backend/app/core/breakdown.py` `assets/js/breakdown.js` | `backend/app/main.py`  `backend/tests/test_breakdown.py` `backend/app/routers/models.py` `assets/js/models_apis.js` `backend/app/routers/materials.py` `backend/app/models/material.py` `backend/app/models/model.py` `assets/js/library.js` `assets/js/core.js` `assets/styles.css` `index.html` | REQ-031、REQ-022 |
+| 视频爆款拆解：视频素材自动走解析、带 Referer 下载、本地分析与抽帧拼图、多模态拆解与纯文本回退、阶段进度与失败原因、本地分析证据展示 | `backend/app/core/breakdown.py` `assets/js/breakdown.js` | `backend/app/core/video_parse.py` `backend/app/core/video_fetch.py` `backend/app/core/video_analyze.py` `backend/app/core/video_temp.py` `backend/app/core/config.py` `backend/app/routers/materials.py` `backend/app/main.py` `assets/js/library.js` `backend/tests/test_video_breakdown.py` | REQ-037 |
 | 爆款导入、双库图文视频居中详情、拆解 | `assets/js/library.js` `backend/app/core/viral.py` | `backend/app/core/xhs_note.py` `backend/app/models/material.py` `backend/app/routers/materials.py` `backend/app/routers/open_api.py` `backend/app/routers/api_keys.py` `backend/tests/test_viral.py` `backend/tests/test_xhs_note.py` `assets/js/core.js` `assets/styles.css` | REQ-031 |
 | 素材详情评论区、楼层与回复 | `assets/js/library.js` | `assets/js/core.js` `assets/styles.css` `backend/app/models/material.py` `backend/app/routers/materials.py` `backend/tests/test_materials.py` | REQ-030 |
 | 概览看板 | `assets/js/core.js` | `assets/data.js` | - |

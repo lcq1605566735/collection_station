@@ -1,6 +1,7 @@
 import os
 import secrets
 import sys
+import tempfile
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -9,6 +10,8 @@ from cryptography.fernet import Fernet
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
 os.environ["TIKHUB_API_KEY"] = "tk-test-offline"
 os.environ["COLLECT_MAX_PAGES"] = "20"
+# @doc REQ-037：测试用独立视频临时根目录，启动扫描不会碰到运行中的服务
+os.environ["VIDEO_TEMP_ROOT"] = str(Path(tempfile.gettempdir()) / "glint-video-tests")
 os.environ.setdefault("JWT_SECRET", secrets.token_urlsafe(32))  # 运行时随机，仓库内不留签名密钥
 # @doc REQ-005：测试用独立 Fernet 密钥，进程内加解密一致，不依赖 backend/.env
 os.environ["MODEL_KEY_SECRET"] = Fernet.generate_key().decode()

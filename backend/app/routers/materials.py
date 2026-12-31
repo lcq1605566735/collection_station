@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.breakdown import generate, run_task, save_template, start_task
+from app.core.breakdown import generate, run_task, save_template, start_task, task_stage
 from app.core.db import get_db, utcnow
 from app.core.deps import require_perm
 from app.core.responses import fail, ok, page
@@ -66,7 +66,14 @@ def _timing_out(material: Material) -> dict:
 
 def _task_out(material: Material) -> dict | None:
     task = material.task
-    return {"status": task.status, "error": task.error} if task else None
+    if not task:
+        return None
+    out = {"status": task.status, "error": task.error}
+    # @doc REQ-037 R8：阶段进度只在进程内维护，没有阶段时不返回该字段
+    stage = task_stage(material.id)
+    if stage:
+        out["stage"] = stage
+    return out
 
 
 def _material_out(material: Material) -> dict:

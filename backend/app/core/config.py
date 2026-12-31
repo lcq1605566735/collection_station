@@ -27,6 +27,20 @@ class Settings(BaseSettings):
     MODEL_KEY_SECRET: str = ""
     # @doc REQ-002：初始超级管理员口令，只从环境变量读取，代码与文档不写死口令
     SEED_ADMIN_PASSWORD: str = ""
+    # @doc REQ-037：视频爆款拆解；parse-video 每 IP 每秒只放行 1 次，客户端串行排队
+    PARSE_VIDEO_BASE_URL: str = "http://127.0.0.1:8080"
+    PARSE_VIDEO_TIMEOUT: int = Field(default=30, ge=5, le=120)
+    # 临时根目录留空时用系统临时目录下的 glint-video，与业务数据目录和静态资源目录隔离
+    VIDEO_TEMP_ROOT: str = ""
+    VIDEO_MAX_BYTES: int = Field(default=200 * 1024 * 1024, ge=1024 * 1024)
+    VIDEO_DOWNLOAD_TIMEOUT: int = Field(default=90, ge=10, le=600)
+    VIDEO_ANALYZE_TIMEOUT: int = Field(default=60, ge=10, le=600)
+    VIDEO_TEMP_TTL_MINUTES: int = Field(default=30, ge=1, le=1440)
+    VIDEO_TEMP_MAX_TOTAL_BYTES: int = Field(default=2 * 1024 * 1024 * 1024, ge=1024 * 1024)
+    # 抽帧密度、拼图尺寸与帧数预算（3×3 宫格，最多 3 张拼图）
+    VIDEO_FRAME_INTERVAL: int = Field(default=5, ge=1, le=60)
+    VIDEO_FRAME_MAX_COUNT: int = Field(default=27, ge=3, le=27)
+    VIDEO_SHEET_MAX_WIDTH: int = Field(default=1536, ge=384, le=1536)
 
 
 @lru_cache(maxsize=1)

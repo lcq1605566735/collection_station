@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 开发文档索引
 
-最后更新：2026-12-30
+最后更新：2026-12-31
 
 ## 阅读顺序
 
@@ -50,6 +50,7 @@
 | REQ-034 | 小红书自定义采集每 50 条重新获取 Cookie | 已废弃（被 REQ-035 取代） | `doc/requirements/REQ-034.md` |
 | REQ-035 | 小红书自定义采集改接第三方搜索与详情接口 | 已实现，已验收（2026-12-29：全量 618 passed、7 skipped；真实网关 1 页搜索 + 1 条详情 + 测试连接通过；上游偶发 503/429 未解决） | `doc/requirements/REQ-035.md` |
 | REQ-036 | 工具管理「日志管理」页签：记录每次接口调用返回情况 | 已实现，已验收（2026-12-30：全量 629 passed、7 skipped；生产 8000 已重启并真实写入 1 条测试连接日志；浏览器页面验收未做） | `doc/requirements/REQ-036.md` |
+| REQ-037 | 视频爆款拆解：链接解析 + 抽帧拼图 + 多模态视觉 | 已实现（2026-12-31：定向 38 passed、全量 652 passed、7 skipped；1 条真实链接端到端与 1 次多模态调用通过；生产 8000 已重启，浏览器验收未做） | `doc/requirements/REQ-037.md` |
 
 原型阶段的其余需求仍以对话确认为准。
 
@@ -416,3 +417,9 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-30 | 修改 | `assets/js/manage.js` `assets/js/core.js` | 工具管理页新增「工具列表 / 日志管理」页签、仅看失败、来源筛选与刷新；页签与日志状态放进 `state.toolLogs` 并随切换账号重置 | REQ-036 |
 | 2026-12-30 | 修改 | `doc/tech/database.md` `doc/tech/api.md` `doc/structure/backend.md` `doc/structure/manage.md` `doc/structure/_index.md` `doc/tech/reuse.md` | 登记 `tool_call_logs` 表、`GET /tools/logs` 接口、新文件与日志页签 | REQ-036 |
 | 2026-12-30 | 验收 | `doc/requirements/REQ-036.md` | 全量 629 passed、7 skipped；`node --check` 与离线桩校验通过；生产 8000 已重启，`POST /api/v1/tools/12/test` 真实写入 1 条日志，`GET /tools/logs` 筛选与 401 正常；未建批次、未写审核数据；未做带登录令牌的浏览器页面验收 | REQ-036 |
+| 2026-12-31 | 新增 | `doc/requirements/REQ-037.md` | 登记视频爆款拆解需求：爆款库与素材库共用现有拆解入口、后端自动判断图文/视频；视频走 parse-video 解析、带 Referer/UA 下载、本地 ffprobe/切点/音量分析、抽帧拼图 + 多模态视觉；异步任务 + 轮询；临时视频单一 `finally` 清理出口、启动扫描与 TTL 兜底 | REQ-037 |
+| 2026-12-31 | 新增 | `backend/app/core/video_parse.py` `backend/app/core/video_temp.py` `backend/app/core/video_fetch.py` `backend/app/core/video_analyze.py` `backend/tests/test_video_breakdown.py` | 新增视频解析（串行排队 + 错误码映射）、临时目录生命周期（唯一清理出口、启动扫描、TTL、容量上限）、带 Referer/UA 的下载、本地分析与抽帧拼图；新增解析映射、排队、下载约束、抽帧预算、清理矩阵、视觉回退用例 | REQ-037 |
+| 2026-12-31 | 修改 | `backend/app/core/breakdown.py` `backend/app/core/config.py` `backend/app/routers/materials.py` `backend/app/main.py` `backend/tests/test_breakdown.py` `backend/tests/conftest.py` | 视频素材自动走视频管线、多模态 content 与纯文本回退、阶段进度与失败阶段前缀、先落库再删视频；新增 parse-video 与视频设置项；任务按需返回 `stage`；启动扫描清空视频临时根目录；两个视频用例固定走纯文本拆解、测试用独立临时根目录 | REQ-037 |
+| 2026-12-31 | 修改 | `assets/js/breakdown.js` `assets/js/library.js` | 拆解中显示当前阶段、列表徽标带阶段、结果页展示本地分析证据与「未做画面分析」提示 | REQ-037 |
+| 2026-12-31 | 修改 | `doc/tech/api.md` `doc/tech/database.md` `doc/structure/backend.md` `doc/structure/_index.md` `doc/tech/reuse.md` `doc/requirements/REQ-037.md` | 登记 `stage` 字段、`clips` 的 `visual` / `analysis`、四个新模块与设置项、页面改动、验收结果与未验证项 | REQ-037 |
+| 2026-12-31 | 验收 | `doc/requirements/REQ-037.md` | 定向 38 passed、全量 652 passed、7 skipped；`node --check` 两个脚本与 `check-docs.ps1` 通过；1 条真实链接完成解析、下载、分析、抽帧并清空临时目录，1 次多模态调用确认模型接受图片输入；生产 8000 已重启，只读冒烟正常，服务日志无 `upsig` / `deadline`；未建批次、未写审核数据、未做浏览器页面验收 | REQ-037 |

@@ -224,6 +224,8 @@ REQ-031 二期（内部接口）：GET /materials 支持 decomposition=all|pendi
 
 GET/PUT /models/breakdown-setting 需 tools.manage，modelId 与 systemPrompt 按传入字段分别更新，null 分别取消分配、恢复默认。初筛沿用原模型启用和 screen-prompt 接口。
 
+REQ-037（视频拆解）：入口不变，POST /materials/{id}/breakdown 由后端按素材是否含视频分流，图文行为与字段不变。视频素材走解析 → 下载 → 分析 → 抽帧 → 模型 → 落库；阶段进度只在进程内维护，`task` 在 `status`、`error` 之外按需带 `stage`（`parse` 解析、`download` 下载、`analyze` 分析、`frames` 抽帧、`model` 模型、`persist` 落库），没有阶段时不返回该字段；解析、下载、分析、抽帧任一阶段失败时 `error` 带「<阶段>阶段失败：」前缀。视频拆解结果的 `clips` 在 `duration`、`first3`、`segments` 之外带 `visual`（是否做了画面分析）与 `analysis`（`视频元数据`、`场景切点（秒）`、`音量（dB）`、`抽帧时间点（秒）`、`画面拼图`，回退时另有 `画面分析`），时长优先用 ffprobe 实测值。接口与日志都不返回视频直链和临时文件路径。
+
 ### GET `/materials`
 
 | 入参 | 取值 |
