@@ -6,6 +6,7 @@ parse-video 的限流是每 IP 每秒 1 次（burst=1），连续请求会吃 42
 
 from threading import Lock
 from time import monotonic, sleep
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -29,6 +30,23 @@ ERRORS = {
 
 _guard = Lock()
 _next_at = 0.0
+
+# @doc BUG-012：这两个渠道的 /video/ 页面一定是视频；微博、小红书图文视频混合，只在拆解时按解析结果判定
+VIDEO_HOSTS = {"bili": "bilibili.com", "douyin": "douyin.com"}
+
+
+def is_video_link(platform: str, url: str | None) -> bool:
+    """按渠道与链接形态判断是否视频页（不联网）；无法确定时返回 False。"""
+    domain = VIDEO_HOSTS.get((platform or "").strip().lower())
+    if not domain or not url:
+        return False
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return parts.scheme in ("http", "https") and (host == domain or host.endswith("." + domain)) \
+        and parts.path.startswith("/video/")
 
 
 def _wait_turn() -> None:

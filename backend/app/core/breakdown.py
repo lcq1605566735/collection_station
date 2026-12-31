@@ -19,6 +19,7 @@ from app.core.responses import ApiError, fail
 from app.core.security import decrypt_secret
 from app.models.material import (
     BreakdownTiming, Material, MaterialBreakdown, MaterialBreakdownTask, MaterialComment, MaterialSummary, MaterialTemplate,
+    MaterialVideo,
 )
 from app.models.model import (
     ARTICLE_FIELDS, COMMON_FIELDS, DEFAULT_BREAKDOWN_PROMPT, VIDEO_FIELDS, field_guide, load_breakdown_setting,
@@ -80,7 +81,23 @@ class _VideoJob:
         video_temp.cleanup(self.directory)
 
 
-def _video_job(material: Material) -> _VideoJob | None:
+def _xhs_probe(db: Session, link: str) -> dict | None:
+    """小红书笔记详情接口判定：视频笔记返回 parse 同形结构，图文或查询失败返回 None（按文本拆解）。"""
+    from app.core.xhs_note import fetch_note, safe_video_url
+
+    try:
+        note = fetch_note(db, link)
+    except ApiError:
+        return None
+    if not note.get("is_video"):
+        return None
+    video_url = safe_video_url(note.get("video_url"))
+    if not video_url:
+        fail("小红书视频笔记未取到视频直链", status=502)
+    return {"video_url": video_url, "title": note.get("title"), "author": note.get("author")}
+
+
+def _video_job(db: Session, material: Material) -> _VideoJob | None:
     """按内容判定走视频管线还是文本拆解，返回 None 表示按文本拆解。
 
     判定顺序：素材已存直链 → 视频；否则用素材链接或分享文案调 parse-video，拿到视频直链 → 视频，
@@ -99,6 +116,9 @@ def _video_job(material: Material) -> _VideoJob | None:
         else:
             # @doc REQ-037 R15：没有视频记录的素材也要看内容，解析出视频直链才走视频拆解
             parsed = video_parse.probe(link)
+            if (not parsed or not parsed["video_url"]) and material.platform == "xhs":
+                # @doc BUG-012：parse-video 解析不了小红书，改用笔记详情接口判定图文/视频
+                parsed = _xhs_probe(db, link) or parsed
             if not parsed or not parsed["video_url"]:
                 set_stage(material.id, None)
                 return None
@@ -279,9 +299,12 @@ def _generate(db: Session, material: Material, summary: bool, duration: float | 
         if summary:
             prompt = SUMMARY_PROMPT + "\n" + TEXT_ONLY
         else:
-            job = _video_job(material)
+            job = _video_job(db, material)
             # @doc REQ-037 R15：按内容判定类型，解析出视频直链的素材即使没有视频记录也按视频拆解
             video = bool(material.video) or job is not None
+            if job and not material.video:
+                # @doc BUG-012：把判定结果记下来，素材库与拆解页的类型标签随之变为视频
+                material.video = MaterialVideo(video_url=None)
             # @doc REQ-037 R12：时长优先用 ffprobe 实测值
             if job and job.duration:
                 duration = job.duration

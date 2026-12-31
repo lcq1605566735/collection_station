@@ -400,6 +400,25 @@ def test_ai_override_writes_conclusion_and_audit(client, auth_headers, db):
     ).status_code == 400
 
 
+@pytest.mark.parametrize("platform,url,is_video", [
+    ("douyin", "https://www.douyin.com/video/7300000000000000001", True),
+    ("bili", "https://www.bilibili.com/video/BV1xx411c7mD", True),
+    ("bili", "https://www.bilibili.com/read/cv123", False),
+    ("weibo", "https://weibo.com/123/Abcdef", False),
+    ("douyin", "https://evil-douyin.com/video/1", False),
+])
+def test_ingest_marks_video_links(client, auth_headers, db, platform, url, is_video):
+    # @doc BUG-012：B 站、抖音视频页入库即带视频记录，素材接口返回 isVideo，直链不落库
+    item = _add(db, platform=platform, url=url, ai_status="pass", ai_model_snap=SNAP)
+    assert client.post("/api/v1/review/items/ingest", json={"ids": [item.id]}, headers=auth_headers).status_code == 200
+    db.expire_all()
+    material = db.scalar(select(Material).where(Material.review_item_id == item.id))
+    assert (material.video is not None) is is_video
+    data = client.get(f"/api/v1/materials/{material.id}", headers=auth_headers).json()["data"]
+    assert data.get("isVideo", False) is is_video
+    assert data.get("videoUrl") is None
+
+
 def test_ingest_creates_material_with_source_fields(client, auth_headers, db):
     item = _add(
         db,

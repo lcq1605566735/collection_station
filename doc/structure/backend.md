@@ -49,7 +49,7 @@ REQ-031：MaterialVideo 独立关联视频，xhs_note 的 _video_url 与 safe_vi
 | `backend/app/models/keyword.py` | 关键词分类树表与关键词表 | `KeywordCategory` `Keyword` | 分类树 关键词 唯一约束 | REQ-033 |
 | `backend/app/models/tool_call_log.py` | 工具接口调用日志表，只保留最近 2000 条 | `ToolCallLog` | 调用日志 上游报错 保留策略 | REQ-036 |
 | `backend/app/core/call_log.py` | 工具调用日志写入：独立会话、异常吞掉、写入时清理旧记录、文本截断 | `record` `compact` `KEEP` `MAX_TEXT` | 调用日志 保留策略 不影响主流程 | REQ-036 |
-| `backend/app/core/video_parse.py` | parse-video 解析客户端：v1 与旧版信封兼容、错误码映射、每 IP 每秒 1 次串行排队、429 按 Retry-After 退避；严格解析与内容类型探测 | `parse` `probe` `_wait_turn` `_retry_after` `_data` `_fields` `_result` `ERRORS` `MIN_INTERVAL` `MAX_RETRIES` | 视频解析 内容类型探测 限流排队 错误码 | REQ-037 |
+| `backend/app/core/video_parse.py` | parse-video 解析客户端：v1 与旧版信封兼容、错误码映射、每 IP 每秒 1 次串行排队、429 按 Retry-After 退避；严格解析与内容类型探测；按渠道与链接形态判断 B 站、抖音视频页 | `parse` `probe` `is_video_link` `_wait_turn` `_retry_after` `_data` `_fields` `_result` `ERRORS` `MIN_INTERVAL` `MAX_RETRIES` | 视频解析 内容类型探测 限流排队 错误码 | REQ-037 |
 | `backend/app/core/video_temp.py` | 视频临时目录：UUID 任务目录、容量上限、唯一清理出口（先结束子进程再退避重试）、待清理队列、TTL 兜底、启动扫描 | `root` `create_dir` `track` `untrack` `cleanup` `sweep_expired` `sweep_all` `total_bytes` | 临时文件 清理 兜底 容量上限 | REQ-037 |
 | `backend/app/core/video_fetch.py` | 视频直链下载：平台 Referer + 浏览器 UA、`.part` 原子改名、大小与超时上限、内网地址拒绝 | `referer_for` `download` `_check` `PLATFORM_REFERER` `USER_AGENT` | 下载 Referer 原子改名 上限 | REQ-037 |
 | `backend/app/core/video_analyze.py` | 本地 ffprobe/ffmpeg 分析与抽帧拼图：元数据、场景切点、音量、抽帧时间点、3×3 拼图、data URL | `probe` `cuts` `volume` `frame_times` `frames` `data_url` `_run` | 视频分析 抽帧 拼图 子进程登记 | REQ-037 |

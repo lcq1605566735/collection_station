@@ -16,7 +16,8 @@ from app.core.db import get_db, utcnow
 from app.core.deps import require_perm
 from app.core.responses import fail, ok
 from app.core.screening import load_model_config, screen
-from app.models.material import Material
+from app.core.video_parse import is_video_link
+from app.models.material import Material, MaterialVideo
 from app.models.review import ReviewItem
 from app.models.user import User
 
@@ -464,6 +465,8 @@ def ingest(
                 cover_url=item.cover_url,
                 ingest_actor_id=user.id,
                 ingest_at=utcnow(),
+                # @doc BUG-012：B 站、抖音视频页入库即记为视频，直链过期且带签名，不保存
+                video=MaterialVideo(video_url=None) if is_video_link(item.platform, item.url) else None,
             )
         )
         _apply_human(item, "ok", list(item.human_tags or []), item.human_note, user)

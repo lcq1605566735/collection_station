@@ -48,7 +48,7 @@ def no_video_job(monkeypatch):
     """@doc REQ-037：视频管线在 test_video_breakdown.py 覆盖，这里固定走纯文本拆解。"""
     from app.core import breakdown
 
-    monkeypatch.setattr(breakdown, "_video_job", lambda material: None)
+    monkeypatch.setattr(breakdown, "_video_job", lambda db, material: None)
 
 
 def submit(client, path, **body):

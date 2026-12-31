@@ -119,6 +119,60 @@ def test_probe_judges_video_without_video_row(client, db, auth_headers, chat, pi
     assert pipeline["download"]["url"] == PARSED["video_url"]
     assert [part["type"] for part in chat.call_args.kwargs["json"]["messages"][1]["content"]] == ["text", "image_url"]
     assert_clean()
+    # @doc BUG-012：判定结果落库，素材接口随后返回 isVideo，且不保存带签名的直链
+    db.expire_all()
+    assert db.get(MaterialVideo, article_material.id).video_url is None
+    item = client.get(f"{MATERIALS}/{article_material.id}").json()["data"]
+    assert item["isVideo"] is True and item["videoUrl"] is None
+
+
+def test_xhs_note_api_judges_video_when_parse_fails(client, db, auth_headers, chat, pipeline, article_material, monkeypatch):
+    # @doc BUG-012：parse-video 解析不了小红书，改由笔记详情接口判定；视频笔记走视频管线
+    from app.core import xhs_note
+
+    article_material.platform = "xhs"
+    db.commit()
+    monkeypatch.setattr(video_parse, "probe", lambda link: None)
+    monkeypatch.setattr(xhs_note, "fetch_note", lambda session, link: {
+        "is_video": True, "video_url": "https://sns-video.xhscdn.com/v.mp4", "title": "笔记", "author": "作者"})
+    client.headers.update(auth_headers)
+    data = submit(client, f"{MATERIALS}/{article_material.id}/breakdown")
+    assert data["clips"]["visual"] is True
+    assert pipeline["download"]["url"] == "https://sns-video.xhscdn.com/v.mp4"
+    db.expire_all()
+    assert db.get(MaterialVideo, article_material.id) is not None
+    assert_clean()
+
+
+@pytest.mark.parametrize("note", [{"images": ["https://x/i.jpg"]}, None])
+def test_xhs_note_api_image_note_stays_text(client, db, auth_headers, chat, pipeline, article_material, monkeypatch, note):
+    from app.core import xhs_note
+
+    article_material.platform = "xhs"
+    db.commit()
+
+    def fetch(session, link):
+        if note is None:
+            raise ApiError("查询失败", 502)
+        return note
+
+    monkeypatch.setattr(video_parse, "probe", lambda link: None)
+    monkeypatch.setattr(xhs_note, "fetch_note", fetch)
+    client.headers.update(auth_headers)
+    data = submit(client, f"{MATERIALS}/{article_material.id}/breakdown")
+    assert "download" not in pipeline
+    assert not data["clips"] or not data["clips"].get("visual")
+    db.expire_all()
+    assert db.get(MaterialVideo, article_material.id) is None
+
+
+def test_is_video_link():
+    assert video_parse.is_video_link("douyin", "https://www.douyin.com/video/1")
+    assert video_parse.is_video_link("bili", "https://www.bilibili.com/video/BV1xx")
+    assert not video_parse.is_video_link("bili", "https://www.bilibili.com/read/cv1")
+    assert not video_parse.is_video_link("xhs", "https://www.xiaohongshu.com/explore/abc")
+    assert not video_parse.is_video_link("douyin", "https://douyin.com.evil.test/video/1")
+    assert not video_parse.is_video_link("douyin", None)
 
 
 @pytest.mark.parametrize("probed", [

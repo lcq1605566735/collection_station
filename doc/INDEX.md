@@ -91,6 +91,7 @@ REQ-035 把自定义小红书工具从「本机 `xhs_im_console` + 本机 cookie
 | BUG-009 | AI 超时与模型返回结构异常不重试 | 已验证 | `doc/bugs/BUG-009.md` |
 | BUG-010 | 小红书自定义采集不可用：本机采集服务未运行且账号 Cookie 已过期 | 已修复（改接第三方网关，2026-12-29 真实校验通过；上游偶发 503/429 未解决） | `doc/bugs/BUG-010.md` |
 | BUG-011 | 新建采集「批次已创建」面板状态不刷新，采集完成后仍显示进行中 | 已修复（2026-12-29 离线桩验证 5 项通过；未做带登录令牌的真实页面验收） | `doc/bugs/BUG-011.md` |
+| BUG-012 | 爆款拆解页与素材库把 B 站、抖音、小红书视频都标成图文、按图文拆解 | 已修复（2026-12-31 定向 95 passed；生产补记 5 条视频记录；小红书走笔记详情接口判定，未做真实调用） | `doc/bugs/BUG-012.md` |
 
 ## 技术文档
 
@@ -427,3 +428,8 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-31 | 修改 | `doc/tech/api.md` `doc/structure/backend.md` `doc/tech/reuse.md` `doc/requirements/REQ-037.md` | 登记 R15 内容类型判定、`probe()`、判定顺序与验收 A8 | REQ-037 |
 | 2026-12-31 | 验收 | `doc/requirements/REQ-037.md` | 内容类型判定：定向 42 passed、全量 656 passed、7 skipped；`check-docs.ps1` 通过；真实探测 2 条链接（库内 1 条没有视频记录的抖音素材判定为视频、1 条 B 站链接判定为视频）；生产 8000 已重启，临时根目录为空；未写库、未建批次、未做浏览器页面验收 | REQ-037 |
 | 2026-12-31 | 验收 | `doc/requirements/REQ-037.md` | 定向 38 passed、全量 652 passed、7 skipped；`node --check` 两个脚本与 `check-docs.ps1` 通过；1 条真实链接完成解析、下载、分析、抽帧并清空临时目录，1 次多模态调用确认模型接受图片输入；生产 8000 已重启，只读冒烟正常，服务日志无 `upsig` / `deadline`；未建批次、未写审核数据、未做浏览器页面验收 | REQ-037 |
+| 2026-12-31 | 新增 | `doc/bugs/BUG-012.md` | 登记「类型只在拆解时临时判定、不落库，审核入库的 B 站、抖音视频与小红书视频在素材库和拆解页都显示图文」；核对 parse-video 对 B 站、抖音、微博可判定，小红书一律 `PARSE_FAILED` | BUG-012 |
+| 2026-12-31 | 修改 | `backend/app/core/video_parse.py` `backend/app/routers/review.py` `backend/app/core/breakdown.py` | 新增 `is_video_link`；审核入库时 B 站、抖音视频页写视频记录；拆解判定为视频后补写视频记录；小红书 parse-video 判不出时改用笔记详情接口判定；`_video_job` 增加 `db` 参数 | BUG-012 |
+| 2026-12-31 | 修改 | `backend/tests/test_video_breakdown.py` `backend/tests/test_review.py` `backend/tests/test_breakdown.py` | 新增入库打视频标记、判定落库、小红书笔记接口判定视频与图文的用例，适配 `_video_job` 新签名 | BUG-012 |
+| 2026-12-31 | 验收 | `doc/bugs/BUG-012.md` | 全量 665 passed、7 skipped；`check-docs.ps1` 通过；生产库补记 B 站 3 条、抖音 2 条视频记录，重启 8000 后接口返回这 5 条 `isVideo=true`、`videoUrl` 为空，微博与小红书保持 `false`；未建批次、未写审核数据、未对小红书做真实 TikHub 调用 | BUG-012 |
+| 2026-12-31 | 修改 | `doc/requirements/REQ-037.md` `doc/structure/backend.md` `doc/bugs/BUG-012.md` | R15 补充判定落库，新增 R16；登记 `is_video_link`；补验收结果 | BUG-012 REQ-037 |
