@@ -4,10 +4,12 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core import video_clips
 from app.core.breakdown import generate, run_task, save_template, start_task, task_stage
 from app.core.db import get_db, utcnow
 from app.core.deps import require_perm
@@ -266,11 +268,26 @@ def delete_breakdown(material_id: int, db: Session = Depends(get_db),
     result = db.get(MaterialBreakdown, material_id, with_for_update=True)
     if not result:
         fail("拆解结果不存在", status=404)
+    # @doc REQ-039 R7：片段目录随拆解结果一起删除
+    files = result.clips.get("files") if isinstance(result.clips, dict) else None
     db.delete(result)
     if task:
         db.delete(task)
     db.commit()
+    video_clips.remove_files(files)
     return ok(None)
+
+
+@router.get("/materials/{material_id}/breakdown/clips/{key}")
+def breakdown_clip(material_id: int, key: str, db: Session = Depends(get_db),
+                   _: User = Depends(require_perm("library.view"))) -> FileResponse:
+    # @doc REQ-039 R4：只按拆解结果登记的相对路径取片段文件
+    result = db.get(MaterialBreakdown, material_id)
+    files = result.clips.get("files") if result and isinstance(result.clips, dict) else None
+    path = video_clips.resolve(files.get(key)) if isinstance(files, dict) else None
+    if not path:
+        fail("片段文件不存在，请重新拆解", status=404)
+    return FileResponse(path, media_type="video/mp4", filename=path.name)
 
 
 @router.post("/materials/{material_id}/summary")

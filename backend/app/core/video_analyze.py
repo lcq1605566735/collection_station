@@ -41,7 +41,7 @@ def _fps(value) -> float | None:
     return _number(value)
 
 
-def _run(args: list[str], directory: Path, deadline: float) -> tuple[str, str]:
+def run(args: list[str], directory: Path, deadline: float) -> tuple[str, str]:
     remaining = deadline - monotonic()
     if remaining <= 0:
         fail("视频分析超时", status=504)
@@ -67,7 +67,7 @@ def _run(args: list[str], directory: Path, deadline: float) -> tuple[str, str]:
 
 def probe(path: Path, directory: Path, deadline: float) -> dict:
     """ffprobe 元数据：容器、编码、分辨率、帧率、码率、时长。"""
-    out, _ = _run(
+    out, _ = run(
         [FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
         directory, deadline,
     )
@@ -103,7 +103,7 @@ def probe(path: Path, directory: Path, deadline: float) -> dict:
 
 def cuts(path: Path, directory: Path, deadline: float) -> list[float]:
     """场景切点：select 过滤场景变化后由 showinfo 输出 pts_time。"""
-    _, err = _run(
+    _, err = run(
         [FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-an",
          "-vf", f"select='gt(scene,{CUT_THRESHOLD})',showinfo", "-f", "null", "-"],
         directory, deadline,
@@ -114,7 +114,7 @@ def cuts(path: Path, directory: Path, deadline: float) -> list[float]:
 
 def volume(path: Path, directory: Path, deadline: float) -> dict:
     """音量：volumedetect 的 mean_volume 与 max_volume（dB）。"""
-    _, err = _run(
+    _, err = run(
         [FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "volumedetect", "-f", "null", "-"],
         directory, deadline,
     )
@@ -145,13 +145,13 @@ def frames(path: Path, directory: Path, out_dir: Path, times: list[float], deadl
     out_dir.mkdir(parents=True, exist_ok=True)
     cell = max(64, settings.VIDEO_SHEET_MAX_WIDTH // SHEET_COLUMNS)
     for index, moment in enumerate(times, start=1):
-        _run(
+        run(
             [FFMPEG, "-hide_banner", "-nostats", "-y", "-ss", f"{moment:.3f}", "-i", str(path), "-frames:v", "1",
              "-vf", f"scale={cell}:{cell}:force_original_aspect_ratio=decrease", "-q:v", "4",
              str(out_dir / f"{index:03d}.jpg")],
             directory, deadline,
         )
-    _run(
+    run(
         [FFMPEG, "-hide_banner", "-nostats", "-y", "-start_number", "1", "-i", str(out_dir / "%03d.jpg"),
          "-vf", f"tile={SHEET_COLUMNS}x{SHEET_COLUMNS}", "-q:v", "4", str(out_dir / "sheet_%d.jpg")],
         directory, deadline,

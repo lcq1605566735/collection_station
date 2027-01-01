@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     VIDEO_FRAME_INTERVAL: int = Field(default=5, ge=1, le=60)
     VIDEO_FRAME_MAX_COUNT: int = Field(default=27, ge=3, le=27)
     VIDEO_SHEET_MAX_WIDTH: int = Field(default=1536, ge=384, le=1536)
+    VIDEO_CLIP_ROOT: str = ""
+    VIDEO_CLIP_TIMEOUT: int = Field(default=180, ge=10, le=900)
+    VIDEO_CLIP_MAX_COUNT: int = Field(default=60, ge=1, le=600)
 
 
 @lru_cache(maxsize=1)

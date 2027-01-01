@@ -131,9 +131,11 @@ function bdRange(s, key) {
 function bdClip(s, row) {
   const { start, end, total, text, label } = bdRange(s, row);
   const cover = mediaUrl(s.item.coverUrl);
-  return `<button class="bd-clip" data-act="bd-clip" data-key="${row}" aria-label="播放${label}原视频片段 ${text}">
-    <span class="bd-cover">${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ''}<span>▶ ${bdTime(start)} · ${bdTime(end - start)}</span></span>
-    <span>原视频片段<br>${text}</span><span class="bd-track"><i style="left:${100 * start / total}%;width:${100 * (end - start) / total}%"></i></span>
+  // @doc REQ-039 R5：只有登记了文件的片段才能播放
+  const ready = !!s.result.clips.files?.[row];
+  return `<button class="bd-clip" data-act="bd-clip" data-key="${row}" aria-label="${ready ? `播放${label}原视频片段 ${text}` : `${label}片段未截取`}">
+    <span class="bd-cover">${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : ''}<span>${ready ? '▶' : '未截取'} ${bdTime(start)} · ${bdTime(end - start)}</span></span>
+    <span>${ready ? '原视频片段' : '片段未截取'}<br>${text}</span><span class="bd-track"><i style="left:${100 * start / total}%;width:${100 * (end - start) / total}%"></i></span>
   </button>`;
 }
 
@@ -278,64 +280,71 @@ H['bd-delete-confirm'] = async el => {
   }
   toast('拆解结果已删除，素材已回到待拆解');
 };
-H['bd-clip'] = el => {
+H['bd-clip'] = async el => {
   const s = state.breakdown;
   const row = el.dataset.key;
   if (currentRoute() !== 'breakdown' || !s?.result?.clips) return;
-  const { start, end, label, text } = bdRange(s, row);
-  const url = mediaUrl(s.item.videoUrl);
-  const body = `<video class="bd-player" id="bd-video" playsinline preload="metadata" poster="${esc(mediaUrl(s.item.coverUrl))}" aria-label="${label}片段"></video>
-    <p id="bd-position" class="mono" role="status"></p>`;
+  const { label, text } = bdRange(s, row);
+  // @doc REQ-039 R4：带登录令牌取已截好的片段文件再播放；没有文件就只说明原因，不再模拟
+  const file = s.result.clips.files?.[row];
+  const body = file
+    ? `<video class="bd-player" id="bd-video" playsinline preload="auto" poster="${esc(mediaUrl(s.item.coverUrl))}" aria-label="${label}片段"></video>
+    <p id="bd-position" class="mono" role="status">片段加载中…</p>`
+    : `<p class="sub" role="alert">该片段没有可播放的文件${s.result.clips.clipNote ? `（${esc(s.result.clips.clipNote)}）` : ''}，重新拆解后会重新截取。</p>`;
   openModal(modalShell(`原视频片段 · ${label}`, text, body,
-    `${bdOriginal(s.item, true)}<button id="bd-toggle" class="btn btn-primary">播放</button>`, true));
+    `${bdOriginal(s.item, true)}${file ? '<button id="bd-toggle" class="btn btn-primary" disabled>加载中</button>' : ''}`, true));
+  if (!file) return;
   const video = $('#bd-video');
   const button = $('#bd-toggle');
   const position = $('#bd-position');
-  let timer, time = start, fallback = !url;
   const paint = () => {
-    position.textContent = `${fallback ? '视频不可用，正在展示模拟时间轴 · ' : ''}${bdTime(time)} / ${bdTime(end)}`;
+    position.textContent = `${bdTime(video.currentTime)} / ${bdTime(video.duration || 0)}`;
   };
   const pause = () => {
-    clearInterval(timer);
-    timer = null;
     video.pause();
-    button.textContent = '播放';
-  };
-  const simulate = () => {
-    if (timer) return;
-    fallback = true;
-    button.textContent = '暂停';
-    paint();
-    timer = setInterval(() => {
-      if (!video.isConnected) return pause();
-      time = Math.min(time + 0.1, end);
-      paint();
-      if (time >= end) pause();
-    }, 100);
+    button.textContent = video.ended ? '重播' : '播放';
   };
   const play = () => {
-    if (time >= end) time = start;
-    if (fallback) return simulate();
-    video.currentTime = time;
+    if (video.ended) video.currentTime = 0;
     button.textContent = '暂停';
-    video.play().catch(e => {
-      if (!video.isConnected || e.name === 'AbortError') return;
-      if (e.name === 'NotAllowedError') pause();
-      else simulate();
-    });
+    video.play().catch(() => pause());
   };
-  button.onclick = () => timer || !video.paused ? pause() : play();
-  video.ontimeupdate = () => {
-    if (fallback) return;
-    time = Math.min(video.currentTime, end);
-    if (time >= end) pause();
+  let url;
+  try {
+    const res = await fetch(`${API_BASE}/materials/${encodeURIComponent(s.item.id)}/breakdown/clips/${encodeURIComponent(row)}`,
+      { headers: { Authorization: `Bearer ${API.token()}` } });
+    if (!res.ok) throw new Error(String(res.status));
+    url = URL.createObjectURL(await res.blob());
+  } catch (e) {
+    if (video.isConnected) {
+      position.textContent = '片段加载失败，请关闭后重试';
+      button.remove();
+    }
+    return;
+  }
+  if (!video.isConnected) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  const release = setInterval(() => {
+    if (!video.isConnected) {
+      URL.revokeObjectURL(url);
+      clearInterval(release);
+    }
+  }, 1000);
+  video.onloadedmetadata = () => {
+    button.disabled = false;
     paint();
+    play();
   };
+  video.ontimeupdate = paint;
   video.onended = pause;
-  video.onerror = () => { if (video.isConnected) simulate(); };
-  if (url) video.src = url;
-  paint();
-  play();
+  video.onerror = () => {
+    position.textContent = '片段文件无法播放';
+    button.disabled = true;
+  };
+  button.onclick = () => (video.paused ? play() : pause());
+  video.src = url;
 };
 
 function templatesView() {

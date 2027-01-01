@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core import video_analyze, video_fetch, video_parse, video_temp
+from app.core import video_analyze, video_clips, video_fetch, video_parse, video_temp
 from app.core.config import settings
 from app.core.db import SessionLocal, utcnow
 from app.core.llm import SITE_TITLE, SITE_URL, chat_url
@@ -45,7 +45,7 @@ VISION_RULES = (
 )
 VISION_FALLBACK_NOTE = "\n本次未做画面分析（拆解模型不支持图片输入），涉及画面、镜头与字幕的判断须注明无法判断。"
 # @doc REQ-037 R8：阶段进度只在进程内维护，任务失败原因带阶段前缀落库
-STAGE_LABELS = {"parse": "解析", "download": "下载", "analyze": "分析", "frames": "抽帧", "model": "模型", "persist": "落库"}
+STAGE_LABELS = {"parse": "解析", "download": "下载", "analyze": "分析", "frames": "抽帧", "clips": "片段", "model": "模型", "persist": "落库"}
 PIPELINE_STAGES = ("parse", "download", "analyze", "frames")
 _stages: dict[int, str] = {}
 _stage_guard = Lock()
@@ -76,9 +76,16 @@ class _VideoJob:
         self.duration: float | None = None
         self.evidence: dict = {}
         self.images: list[str] = []
+        # @doc REQ-039 R2：片段落在持久化目录，拆解成功才保留（released），失败随临时目录一起删
+        self.clip_dir = None
+        self.clip_files: dict = {}
+        self.clip_note = ""
+        self.released = False
 
     def cleanup(self) -> None:
         video_temp.cleanup(self.directory)
+        if self.clip_dir and not self.released:
+            video_clips.remove(self.clip_dir)
 
 
 def _xhs_probe(db: Session, link: str) -> dict | None:
@@ -146,6 +153,15 @@ def _video_job(db: Session, material: Material) -> _VideoJob | None:
         times = video_analyze.frame_times(info["duration"])
         sheets = video_analyze.frames(video, job.directory, job.directory / "frames", times, deadline)
         job.duration = info["duration"]
+        if job.duration:
+            # @doc REQ-039 R1/R5：截取失败或超时不阻断拆解，只在结果里注明
+            set_stage(material.id, "clips")
+            try:
+                job.clip_dir = video_clips.create_dir()
+                job.clip_files, job.clip_note = video_clips.cut_all(
+                    video, job.directory, job.clip_dir, job.duration, monotonic() + settings.VIDEO_CLIP_TIMEOUT)
+            except OSError:
+                job.clip_dir, job.clip_files, job.clip_note = None, {}, "片段目录不可用，未截取片段"
         job.images = [video_analyze.data_url(sheet) for sheet in sheets]
         job.evidence = {
             "视频元数据": info["meta"],
@@ -353,6 +369,9 @@ def _generate(db: Session, material: Material, summary: bool, duration: float | 
             if job:
                 clips["visual"] = bool(images)
                 clips["analysis"] = job.evidence
+                # @doc REQ-039 R8：片段路径只写进结果，不进提示词
+                clips["files"] = job.clip_files
+                clips["clipNote"] = job.clip_note
             result.clips = clips
             task = db.get(MaterialBreakdownTask, material.id)
             if task and task.status == 'running':
@@ -364,6 +383,8 @@ def _generate(db: Session, material: Material, summary: bool, duration: float | 
         if job:
             set_stage(material.id, "persist")
         db.commit()
+        if job:
+            job.released = True
         return result
     finally:
         # @doc REQ-037 R9：先落库再删视频，解析、下载、分析、模型任一失败也走这一个出口

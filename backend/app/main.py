@@ -13,6 +13,7 @@ from app import models as table_models  # noqa: F401  # @doc ADR-001：建表前
 from app.core.breakdown import recover_tasks
 from app.core.db import Base, SessionLocal, engine
 from app.core.responses import ApiError
+from app.core.video_clips import sweep_orphans
 from app.core.video_temp import sweep_all
 from app.routers import (
     api_keys,
@@ -40,6 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with SessionLocal() as db:
         run_seed(db)
         recover_tasks(db)
+        # @doc REQ-039 R7：启动清理没有任何拆解结果引用的片段目录
+        sweep_orphans(db)
     # @doc REQ-037 R10：启动扫描清空视频临时根目录，进程崩溃残留不留到下次任务
     sweep_all()
     yield

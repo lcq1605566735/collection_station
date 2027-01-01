@@ -1,5 +1,7 @@
 # GLINT 拾光采集台 模块文件清单
 
+REQ-039：`assets/js/breakdown.js` 的片段卡片区分「原视频片段」与「片段未截取」，`bd-clip` 带登录令牌取 `GET /materials/{id}/breakdown/clips/{key}` 的文件后播放，没有文件时只说明原因，不再播放模拟时间轴；片段由 `backend/app/core/video_clips.py` 在拆解时截取；回归 `backend/tests/test_video_breakdown.py`。
+
 REQ-038：`assets/js/breakdown.js` 的结果列表行与结果详情来源卡新增「删除」按钮（需 `library.write`），`bd-delete` 打开确认框、`bd-delete-confirm` 调 `DELETE /materials/{id}/breakdown`，成功后列表移除该行并把总数减一，详情则回到所属页签列表并保持原页码；`backend/app/routers/materials.py` 新增 `delete_breakdown`；回归 `backend/tests/test_breakdown.py`。
 
 REQ-031 五期：models/material.py 的 BreakdownTiming 与拆解结果一对一保存起止时间；routers/materials.py 的 _timing_out 返回 UTC 时间及秒数；bdTiming、bdElapsed 在列表和详情展示本地时间及用时。

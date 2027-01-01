@@ -1,13 +1,14 @@
-"""REQ-037：视频爆款拆解（解析映射、串行排队、下载约束、抽帧预算、临时目录清理、视觉回退）。"""
+"""REQ-037：视频爆款拆解（解析映射、串行排队、下载约束、抽帧预算、临时目录清理、视觉回退）；REQ-039：片段截取与播放。"""
 
 import json
+from time import monotonic
 from unittest.mock import Mock
 
 import httpx
 import pytest
 from sqlalchemy import select
 
-from app.core import video_analyze, video_fetch, video_parse, video_temp
+from app.core import video_analyze, video_clips, video_fetch, video_parse, video_temp
 from app.core.config import settings
 from app.core.responses import ApiError
 from app.core.security import encrypt_secret
@@ -46,6 +47,8 @@ def submit(client, path, **body):
 @pytest.fixture(autouse=True)
 def temp_root(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "VIDEO_TEMP_ROOT", str(tmp_path / "video"))
+    # @doc REQ-039：片段目录按用例隔离
+    monkeypatch.setattr(settings, "VIDEO_CLIP_ROOT", str(tmp_path / "clips"))
 
 
 @pytest.fixture
@@ -83,8 +86,14 @@ def pipeline(monkeypatch):
     monkeypatch.setattr(video_analyze, "probe", lambda path, directory, deadline: {"duration": 12.0, "meta": META})
     monkeypatch.setattr(video_analyze, "cuts", lambda path, directory, deadline: [0.9, 3.1])
     monkeypatch.setattr(video_analyze, "volume", lambda path, directory, deadline: {"平均": -27.3, "最大": -0.4})
+    def cut(video, directory, out_dir, key, start, end, deadline):
+        (out_dir / video_clips.filename(key)).write_bytes(b"clip")
+        calls.setdefault("clips", []).append((key, start, end))
+        return True
+
     monkeypatch.setattr(video_analyze, "frames", frames)
     monkeypatch.setattr(video_analyze, "data_url", lambda path: "data:image/jpeg;base64,ZmFrZQ==")
+    monkeypatch.setattr(video_clips, "cut", cut)
     return calls
 
 
@@ -526,3 +535,106 @@ def test_startup_scan_clears_temp_root():
     with TestClient(create_app()):
         pass
     assert not directory.exists()
+
+
+def test_clips_are_cut_and_served(client, db, auth_headers, viewer_headers, chat, pipeline, video_material):
+    path = f"{MATERIALS}/{video_material.id}/breakdown"
+    assert client.get(f"{path}/clips/first3").status_code == 401
+    client.headers.update(auth_headers)
+    data = submit(client, path)
+    clips = data["clips"]
+    files = clips["files"]
+    assert clips["clipNote"] == ""
+    assert list(files) == ["first3", "0", "1", "2"]
+    assert pipeline["clips"] == [("first3", 0.0, 3.0), (0, 0.0, 5.0), (1, 5.0, 10.0), (2, 10.0, 12.0)]
+    assert all(video_clips.resolve(value) for value in files.values())
+    # @doc REQ-039 R8：片段路径只写进结果，不进提示词
+    context = json.loads(chat.call_args.kwargs["json"]["messages"][1]["content"][0]["text"].split("\n", 1)[1])
+    assert "files" not in context["时间区间（秒）"] and "clipNote" not in context["时间区间（秒）"]
+    response = client.get(f"{path}/clips/first3")
+    assert response.status_code == 200 and response.content == b"clip"
+    assert response.headers["content-type"] == "video/mp4"
+    assert client.get(f"{path}/clips/9").status_code == 404
+    client.headers.update(viewer_headers)
+    assert client.get(f"{path}/clips/0").status_code == 200
+    assert_clean()
+
+
+def test_clip_cut_failure_keeps_result(client, db, auth_headers, chat, pipeline, video_material, monkeypatch):
+    attempts = []
+
+    def cut(video, directory, out_dir, key, start, end, deadline):
+        attempts.append(key)
+        if len(attempts) > 2:
+            return False
+        (out_dir / video_clips.filename(key)).write_bytes(b"clip")
+        return True
+
+    monkeypatch.setattr(video_clips, "cut", cut)
+    path = f"{MATERIALS}/{video_material.id}/breakdown"
+    client.headers.update(auth_headers)
+    data = submit(client, path)
+    # @doc REQ-039 R5：截取中断不影响拆解，已截取的片段照常播放
+    assert data["fields"]["segments"] == SEGMENTS and data["task"] is None
+    assert list(data["clips"]["files"]) == ["first3", "0"]
+    assert data["clips"]["clipNote"] == "片段截取在第 3 个片段中断"
+    assert client.get(f"{path}/clips/0").status_code == 200
+    assert client.get(f"{path}/clips/2").status_code == 404
+    assert_clean()
+
+
+def test_failed_breakdown_removes_new_clips(client, db, auth_headers, chat, pipeline, video_material):
+    path = f"{MATERIALS}/{video_material.id}/breakdown"
+    client.headers.update(auth_headers)
+    chat.return_value = httpx.Response(500, json={"error": "boom"})
+    data = submit(client, path)
+    assert data["task"]["status"] == "failed" and data["fields"] is None
+    # @doc REQ-039 R7：拆解失败时本次新建的片段目录随临时目录一起删除
+    assert not list(video_clips.root().iterdir())
+    assert_clean()
+
+
+def test_delete_result_removes_clips(client, db, auth_headers, chat, pipeline, video_material):
+    path = f"{MATERIALS}/{video_material.id}/breakdown"
+    client.headers.update(auth_headers)
+    data = submit(client, path)
+    directory = video_clips.root() / data["clips"]["files"]["first3"].split("/")[0]
+    assert directory.is_dir()
+    assert client.delete(path).status_code == 200
+    assert not directory.exists()
+    assert client.get(f"{path}/clips/first3").status_code == 404
+
+
+def test_startup_sweep_keeps_referenced_clips(client, db, auth_headers, chat, pipeline, video_material):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    path = f"{MATERIALS}/{video_material.id}/breakdown"
+    client.headers.update(auth_headers)
+    data = submit(client, path)
+    kept = video_clips.root() / data["clips"]["files"]["first3"].split("/")[0]
+    orphan = video_clips.create_dir()
+    (orphan / "first3.mp4").write_bytes(b"x")
+    with TestClient(create_app()):
+        pass
+    assert kept.is_dir() and not orphan.exists()
+
+
+def test_clip_ranges_limit_and_resolve(monkeypatch, tmp_path):
+    assert video_clips.ranges(12.0) == [("first3", 0.0, 3.0), (0, 0.0, 5.0), (1, 5.0, 10.0), (2, 10.0, 12.0)]
+    monkeypatch.setattr(settings, "VIDEO_CLIP_MAX_COUNT", 2)
+
+    def cut(video, directory, out_dir, key, start, end, deadline):
+        (out_dir / video_clips.filename(key)).write_bytes(b"clip")
+        return True
+
+    monkeypatch.setattr(video_clips, "cut", cut)
+    out_dir = video_clips.create_dir()
+    files, note = video_clips.cut_all(tmp_path / "video.mp4", tmp_path, out_dir, 12.0, monotonic() + 60)
+    assert list(files) == ["first3", "0"] and note == "片段数超过上限 2，只截取了前 2 个"
+    assert video_clips.resolve(files["first3"]) == out_dir / "first3.mp4"
+    assert video_clips.resolve("../../etc/passwd") is None
+    assert video_clips.resolve("abc/first3.mp4") is None
+    assert video_clips.resolve(None) is None
+    assert video_clips.resolve(f"{'0' * 32}/first3.mp4") is None

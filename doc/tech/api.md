@@ -228,6 +228,8 @@ REQ-037（视频拆解）：入口不变，POST /materials/{id}/breakdown 由后
 
 REQ-038（拆解结果删除）：DELETE /materials/{id}/breakdown 需 library.write，只删除该素材的拆解结果、用时记录与遗留的失败任务记录，素材、模板、一句话总结与视频记录保留，删除后素材回到待拆解；任务 running 时返回 409，素材不存在或没有拆解结果返回 404。
 
+REQ-039（拆解片段）：GET /materials/{id}/breakdown/clips/{key} 需 library.view，按拆解结果 clips.files 登记的相对路径返回 video/mp4 文件（键为 first3 或片段序号）；没有登记、路径不合法或文件不存在返回 404。片段在视频拆解时用 ffmpeg 从原视频截取（开头 3 秒加每 5 秒一段），登记在 clips.files，clips.clipNote 说明未截取的原因；片段数超过 VIDEO_CLIP_MAX_COUNT 时只截取前 N 个。
+
 ### GET `/materials`
 
 | 入参 | 取值 |

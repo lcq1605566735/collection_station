@@ -10,6 +10,9 @@ __pycache__/
 .venv/
 venv/
 
+# 拆解片段等运行产物
+var/
+
 # 本地数据库与日志
 *.db
 *.sqlite

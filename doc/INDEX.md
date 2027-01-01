@@ -52,6 +52,7 @@
 | REQ-036 | 工具管理「日志管理」页签：记录每次接口调用返回情况 | 已实现，已验收（2026-12-30：全量 629 passed、7 skipped；生产 8000 已重启并真实写入 1 条测试连接日志；浏览器页面验收未做） | `doc/requirements/REQ-036.md` |
 | REQ-037 | 视频爆款拆解：链接解析 + 抽帧拼图 + 多模态视觉 | 已实现（2026-12-31：定向 38 passed、全量 652 passed、7 skipped；1 条真实链接端到端与 1 次多模态调用通过；生产 8000 已重启，浏览器验收未做） | `doc/requirements/REQ-037.md` |
 | REQ-038 | 拆解结果删除：结果列表与结果详情的删除按钮、确认框、删除后回到待拆解 | 已实现（2027-01-01：定向 47 passed、全量 666 passed、7 skipped；生产 8000 已重启并核对删除接口已注册；浏览器页面验收未做） | `doc/requirements/REQ-038.md` |
+| REQ-039 | 拆解片段真实截取与播放：拆解时用 ffmpeg 截取片段并保存，页面播放真实片段文件 | 已实现（2027-01-01：定向 53 passed、全量 672 passed、7 skipped；生产 8000 已重启并核对片段接口已注册；未在生产重新拆解、浏览器页面验收未做） | `doc/requirements/REQ-039.md` |
 
 原型阶段的其余需求仍以对话确认为准。
 
@@ -440,3 +441,15 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2027-01-01 | 修改 | `backend/tests/test_breakdown.py` | 新增 `test_delete_breakdown`：权限、404、409、删除范围、删除后重新拆解 | REQ-038 |
 | 2027-01-01 | 修改 | `doc/tech/api.md` `doc/structure/backend.md` `doc/structure/library.md` `doc/structure/_index.md` | 登记删除接口、页面入口与反向索引 | REQ-038 |
 | 2027-01-01 | 验收 | `doc/requirements/REQ-038.md` | 定向 47 passed、全量 666 passed、7 skipped；`node --check` 通过；等价文档自检通过（`check-docs.ps1` 已不在仓库）；生产 8000 已重启并核对删除接口已注册、无令牌调用 401；未在生产删除任何拆解结果、未做浏览器页面验收 | REQ-038 |
+| 2027-01-01 | 新增 | `doc/requirements/REQ-039.md` | 登记「拆解片段真实截取与播放」：拆解时用 ffmpeg 截取片段并保存，页面播放真实片段文件 | REQ-039 |
+| 2027-01-01 | 新增 | `backend/app/core/video_clips.py` | 片段截取、持久化目录、按登记路径读取、删除与启动清理 | REQ-039 |
+| 2027-01-01 | 修改 | `backend/app/core/video_analyze.py` | `_run` 改名 `run`，供片段截取复用子进程登记与超时 | REQ-039 |
+| 2027-01-01 | 修改 | `backend/app/core/breakdown.py` | `_VideoJob` 增加片段目录与 `released`；抽帧后截取片段（新增 `clips` 阶段）；结果写入 `files`、`clipNote`，提交后才保留片段 | REQ-039 |
+| 2027-01-01 | 修改 | `backend/app/core/config.py` | 新增 `VIDEO_CLIP_ROOT`、`VIDEO_CLIP_TIMEOUT`、`VIDEO_CLIP_MAX_COUNT` | REQ-039 |
+| 2027-01-01 | 修改 | `backend/app/routers/materials.py` | 新增 `GET /materials/{id}/breakdown/clips/{key}`；`delete_breakdown` 一并删除片段目录 | REQ-039 |
+| 2027-01-01 | 修改 | `backend/app/main.py` | 启动时 `sweep_orphans()` 清理没有拆解结果引用的片段目录 | REQ-039 |
+| 2027-01-01 | 修改 | `assets/js/breakdown.js` | 片段卡片区分可播放与未截取；`bd-clip` 带令牌取片段文件后播放，去掉模拟时间轴 | REQ-039 |
+| 2027-01-01 | 修改 | `backend/tests/test_video_breakdown.py` `backend/tests/conftest.py` | 片段截取桩与片段目录隔离；新增截取、读取、失败清理、删除联动、启动清理与上限用例 | REQ-039 |
+| 2027-01-01 | 修改 | `.gitignore` | 忽略 `var/`（片段等运行产物） | REQ-039 |
+| 2027-01-01 | 修改 | `doc/tech/api.md` `doc/structure/backend.md` `doc/structure/library.md` `doc/structure/_index.md` | 登记片段读取接口、截取模块、页面入口与反向索引 | REQ-039 |
+| 2027-01-01 | 验收 | `doc/requirements/REQ-039.md` | 定向 53 passed、全量 672 passed、7 skipped；`node --check` 通过；合成测试视频实测截出可播放的 mp4；生产 8000 已重启并核对片段接口已注册、无令牌调用 401；未在生产重新拆解、未做浏览器页面验收 | REQ-039 |
