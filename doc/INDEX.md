@@ -1,6 +1,6 @@
 # GLINT 拾光采集台 开发文档索引
 
-最后更新：2026-12-31
+最后更新：2027-01-01
 
 ## 阅读顺序
 
@@ -51,6 +51,7 @@
 | REQ-035 | 小红书自定义采集改接第三方搜索与详情接口 | 已实现，已验收（2026-12-29：全量 618 passed、7 skipped；真实网关 1 页搜索 + 1 条详情 + 测试连接通过；上游偶发 503/429 未解决） | `doc/requirements/REQ-035.md` |
 | REQ-036 | 工具管理「日志管理」页签：记录每次接口调用返回情况 | 已实现，已验收（2026-12-30：全量 629 passed、7 skipped；生产 8000 已重启并真实写入 1 条测试连接日志；浏览器页面验收未做） | `doc/requirements/REQ-036.md` |
 | REQ-037 | 视频爆款拆解：链接解析 + 抽帧拼图 + 多模态视觉 | 已实现（2026-12-31：定向 38 passed、全量 652 passed、7 skipped；1 条真实链接端到端与 1 次多模态调用通过；生产 8000 已重启，浏览器验收未做） | `doc/requirements/REQ-037.md` |
+| REQ-038 | 拆解结果删除：结果列表与结果详情的删除按钮、确认框、删除后回到待拆解 | 已实现（2027-01-01：定向 47 passed、全量 666 passed、7 skipped；生产 8000 已重启并核对删除接口已注册；浏览器页面验收未做） | `doc/requirements/REQ-038.md` |
 
 原型阶段的其余需求仍以对话确认为准。
 
@@ -433,3 +434,9 @@ REQ-016 旧开窗记录同样仅为历史；当前交互以 REQ-018 为准，未
 | 2026-12-31 | 修改 | `backend/tests/test_video_breakdown.py` `backend/tests/test_review.py` `backend/tests/test_breakdown.py` | 新增入库打视频标记、判定落库、小红书笔记接口判定视频与图文的用例，适配 `_video_job` 新签名 | BUG-012 |
 | 2026-12-31 | 验收 | `doc/bugs/BUG-012.md` | 全量 665 passed、7 skipped；`check-docs.ps1` 通过；生产库补记 B 站 3 条、抖音 2 条视频记录，重启 8000 后接口返回这 5 条 `isVideo=true`、`videoUrl` 为空，微博与小红书保持 `false`；未建批次、未写审核数据、未对小红书做真实 TikHub 调用 | BUG-012 |
 | 2026-12-31 | 修改 | `doc/requirements/REQ-037.md` `doc/structure/backend.md` `doc/bugs/BUG-012.md` | R15 补充判定落库，新增 R16；登记 `is_video_link`；补验收结果 | BUG-012 REQ-037 |
+| 2027-01-01 | 新增 | `doc/requirements/REQ-038.md` | 登记「拆解结果删除」：结果列表与结果详情提供删除入口，只删拆解结果、用时与失败任务记录，素材、模板、总结与视频记录保留 | REQ-038 |
+| 2027-01-01 | 修改 | `backend/app/routers/materials.py` | 新增 `DELETE /materials/{id}/breakdown`（`delete_breakdown`）：running 任务 409、无结果 404，否则删除结果、用时与失败任务记录 | REQ-038 |
+| 2027-01-01 | 修改 | `assets/js/breakdown.js` | 结果列表行与结果详情来源卡新增「删除」按钮，`bd-delete` 打开确认框，`bd-delete-confirm` 删除后从列表移除该行或返回所属页签列表 | REQ-038 |
+| 2027-01-01 | 修改 | `backend/tests/test_breakdown.py` | 新增 `test_delete_breakdown`：权限、404、409、删除范围、删除后重新拆解 | REQ-038 |
+| 2027-01-01 | 修改 | `doc/tech/api.md` `doc/structure/backend.md` `doc/structure/library.md` `doc/structure/_index.md` | 登记删除接口、页面入口与反向索引 | REQ-038 |
+| 2027-01-01 | 验收 | `doc/requirements/REQ-038.md` | 定向 47 passed、全量 666 passed、7 skipped；`node --check` 通过；等价文档自检通过（`check-docs.ps1` 已不在仓库）；生产 8000 已重启并核对删除接口已注册、无令牌调用 401；未在生产删除任何拆解结果、未做浏览器页面验收 | REQ-038 |

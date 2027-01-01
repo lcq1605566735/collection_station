@@ -176,19 +176,22 @@ function breakdownView() {
     if (!items.length) return head + `<div class="card empty"><h4>${pending ? '暂无拆解中的任务' : '暂无拆解结果'}</h4><p>${pending ? '在素材库或爆款库点击「一键爆款拆解」并开始拆解后，任务会显示在这里。' : '拆解完成后，结果会出现在这里，可查看分析并提炼模板。'}</p></div>`;
     const rows = items.map(m => {
       const [color, label] = pending ? ['warn', '拆解中' + bdStage(m.task)] : ['ok', '已拆解'];
+      const remove = !pending && can('library.write') ? `<button class="btn btn-sm" data-act="bd-delete" data-id="${esc(m.id)}" data-title="${esc(m.title || '无标题')}">删除</button>` : '';
       return `<div class="bd-row"><div class="bd-info"><strong>${esc(m.title || '无标题')}</strong>
       <p>${esc(platformOf(m.platform).name)} · ${esc(m.author || '未知账号')} · ${m.isVideo || m.videoUrl ? '视频' : '图文'} · ${m.viral ? '爆款库' : '素材库'}</p>${bdTiming(m)}</div>
-      <div class="bd-actions"><span class="badge ${color}">${label}</span><a class="btn btn-sm" href="#/breakdown/${tab}/${encodeURIComponent(m.id)}${page > 1 ? `/${page}` : ''}">${pending ? '查看进度' : '查看结果'}</a></div></div>`;
+      <div class="bd-actions"><span class="badge ${color}">${label}</span><a class="btn btn-sm" href="#/breakdown/${tab}/${encodeURIComponent(m.id)}${page > 1 ? `/${page}` : ''}">${pending ? '查看进度' : '查看结果'}</a>${remove}</div></div>`;
     }).join('');
     const link = (n, label) => `<a class="btn btn-sm" href="#/breakdown/${tab}/page/${n}">${label}</a>`;
     return head + `<section class="card bd-list">${rows}<div class="bd-row"><span>共 ${fmt(total)} 条</span><div class="bd-actions">${page > 1 ? link(page-1,'上一页') : ''}${page * size < total ? link(page+1,'下一页') : ''}</div></div></section>`;
   }
   const { item, result, busy } = s;
+  const task = result.task;
   const video = item.isVideo || mediaUrl(item.videoUrl);
+  const remove = result.fields && task?.status !== 'running' && can('library.write')
+    ? `<button class="btn btn-sm" data-act="bd-delete" data-id="${esc(item.id)}" data-title="${esc(item.title || '无标题')}">删除拆解结果</button>` : '';
   const source = `<section class="card bd-source"><div class="bd-info"><p class="eyebrow">${esc(platformOf(item.platform).name)} · ${esc(item.author || '未知账号')}</p>
     <strong>${esc(item.title || '无标题')}</strong><p>${item.viral || s.route === 'viral' ? '爆款库外部导入，已关联素材' : '素材库关联素材'} #${esc(item.id)}</p>${bdTiming(result)}</div>
-    <div class="bd-actions">${bdOriginal(item)}<button class="btn btn-sm" data-act="trace-material" data-title="${esc(item.title)}">在台账指标中查看</button></div></section>`;
-  const task = result.task;
+    <div class="bd-actions">${bdOriginal(item)}<button class="btn btn-sm" data-act="trace-material" data-title="${esc(item.title)}">在台账指标中查看</button>${remove}</div></section>`;
   const manual = video && (!result.fields || s.upgrade) && task?.status !== 'running' ? `<div class="card bd-source"><label for="bd-duration">视频时长（秒） · 用于定位前 3 秒及每 5 秒片段，留空则不分段。</label>
     <input class="input" style="width:130px" id="bd-duration" type="number" min="0.01" step="any" placeholder="视频秒数" value="${s.duration || ''}" ${busy ? 'disabled' : ''}></div>` : '';
   const preview = item.content || item.coverUrl || item.images?.length || video ? `<details class="card bd-preview"><summary>查看原始素材</summary>${item.content ? `<p>${esc(item.content)}</p>` : ''}${detailMedia(item)}</details>` : '';
@@ -252,6 +255,29 @@ H['bd-start'] = () => {
   return bdSubmit(false);
 };
 H['bd-save'] = () => bdSubmit(true);
+H['bd-delete'] = el => {
+  if (currentRoute() !== 'breakdown' || !can('library.write')) return;
+  openModal(modalShell('删除拆解结果', `确认删除「${esc(el.dataset.title)}」的拆解结果？`,
+    '<p class="sub">仅删除拆解结果与用时记录，原素材、已加入模板库的模板和一句话总结保留；删除后素材回到待拆解，可重新拆解。此操作不可恢复。</p>',
+    `<button class="btn" data-act="close-modal">取消</button><button class="btn btn-terra" data-act="bd-delete-confirm" data-id="${esc(el.dataset.id)}">删除拆解结果</button>`));
+};
+H['bd-delete-confirm'] = async el => {
+  const s = state.breakdown;
+  if (currentRoute() !== 'breakdown' || !can('library.write') || !s) return;
+  el.disabled = true;
+  try { await API.del(`/materials/${encodeURIComponent(el.dataset.id)}/breakdown`); } catch (e) { el.disabled = false; return; }
+  closeModal();
+  if (state.breakdown !== s) return;
+  if (s.list) {
+    const i = s.list.items.findIndex(item => String(item.id) === el.dataset.id);
+    if (i >= 0) { s.list.items.splice(i, 1); s.list.total -= 1; }
+    renderPage();
+  } else {
+    const { tab, page } = bdRoute();
+    location.hash = `#/breakdown/${tab}${page > 1 ? `/page/${page}` : ''}`;
+  }
+  toast('拆解结果已删除，素材已回到待拆解');
+};
 H['bd-clip'] = el => {
   const s = state.breakdown;
   const row = el.dataset.key;

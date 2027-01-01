@@ -1,5 +1,7 @@
 # GLINT 拾光采集台 模块文件清单
 
+REQ-038：`assets/js/breakdown.js` 的结果列表行与结果详情来源卡新增「删除」按钮（需 `library.write`），`bd-delete` 打开确认框、`bd-delete-confirm` 调 `DELETE /materials/{id}/breakdown`，成功后列表移除该行并把总数减一，详情则回到所属页签列表并保持原页码；`backend/app/routers/materials.py` 新增 `delete_breakdown`；回归 `backend/tests/test_breakdown.py`。
+
 REQ-031 五期：models/material.py 的 BreakdownTiming 与拆解结果一对一保存起止时间；routers/materials.py 的 _timing_out 返回 UTC 时间及秒数；bdTiming、bdElapsed 在列表和详情展示本地时间及用时。
 
 REQ-031 四期：拆解为后台任务（material_breakdown_tasks，running/failed），任务页签读 decomposition=running，bdPoll 每 3 秒刷新，完成后进 results，详情页返回原列表页码。core/breakdown.py 的 start_task/run_task 登记与执行，main.py 启动时 recover_tasks 标记中断，routers/materials.py 的 delete_template 只删除模板，模板卡片有删除确认（tpl-delete-confirm）。
@@ -11,7 +13,7 @@ REQ-031 详情更新：showMaterial 调用 drawerHtml 渲染 material-dialog 居
 REQ-031 覆盖旧列表图片缩放：`assets/js/library.js` 两库列表点封面进详情，详情内仍可查看原图；viralModal/importViral 按行批量导入，去重、逐条提交、失败项保留重试，materialImages 渲染正文图，breakdownView 展示拆解原型。`assets/styles.css` 包含 mat-tools、material-images、breakdown-layout。
 
 模块：素材库（library）
-最后核对时间：2026-12-25
+最后核对时间：2027-01-01
 
 REQ-030：`assets/js/library.js` 的 drawerHtml、loadComments、commentHtml 与 `assets/js/core.js` 的 engagementHtml、`assets/styles.css` 的 .comment-toggle 共同实现详情评论区。`backend/app/models/material.py` 定义 MaterialComment，`backend/app/routers/materials.py` 中 list_material_comments 分层查询，`backend/tests/test_materials.py` 覆盖读取。
 

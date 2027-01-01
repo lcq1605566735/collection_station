@@ -10,9 +10,11 @@ REQ-031 二期：`backend/app/core/breakdown.py` 组织模型拆解与片段；`
 
 REQ-037：新增 `core/video_parse.py`（parse-video 客户端、错误码映射、每 IP 每秒 1 次串行排队与 429 退避；严格解析 `parse()` 与内容类型探测 `probe()`）、`core/video_temp.py`（UUID 任务目录、唯一清理出口、指数退避重试、待清理队列、TTL 兜底、启动扫描、2 GB 容量上限）、`core/video_fetch.py`（平台 Referer + 浏览器 UA、`.part` 原子改名、200 MB / 90 秒上限、内网地址拒绝）、`core/video_analyze.py`（ffprobe 元数据、场景切点、音量、抽帧与 3×3 拼图）；`core/breakdown.py` 增加 `_video_job()`、`_VideoJob`、`_prompt()`、`set_stage()`/`task_stage()` 与多模态 `_chat()`（图片输入被拒时回退纯文本并标注未做画面分析），先按内容判定类型（已存直链或解析出视频直链按视频，只解析出图集或解析不了按图文），证据写入 `clips` 的 `visual`/`analysis`；`core/config.py` 增加 parse-video 地址与视频相关设置项；`routers/materials.py` 的 `_task_out()` 按需返回 `stage`；`main.py` 启动时 `sweep_all()` 清空视频临时根目录。回归：新增 `tests/test_video_breakdown.py`，`tests/test_breakdown.py` 的两个视频用例固定走纯文本拆解，测试不连本机 parse-video。
 
+REQ-038：`routers/materials.py` 新增 `DELETE /materials/{id}/breakdown`（`delete_breakdown`，需 `library.write`），running 任务 409、无结果 404，否则删除 `MaterialBreakdown`（连带 `BreakdownTiming`）与遗留的失败 `MaterialBreakdownTask`，素材、模板、总结与视频记录保留。回归：`tests/test_breakdown.py` 新增 `test_delete_breakdown`。
+
 REQ-031：MaterialVideo 独立关联视频，xhs_note 的 _video_url 与 safe_video_url 提取校验播放源；video_fields 仅为视频补充 isVideo/videoUrl。`backend/app/core/viral.py` 共享导入；`backend/app/core/xhs_note.py` 笔记查询下载；`backend/tests/test_viral.py`、`backend/tests/test_xhs_note.py` 隔离测试。`backend/app/models/material.py` 的 MaterialMedia 按素材 ID 关联下载图、平台收藏和唯一笔记 ID；`backend/app/routers/materials.py`、`backend/app/routers/open_api.py` 的 import_viral 共用 import_note；`backend/app/routers/api_keys.py` 登记开放端点。回归契约：`backend/tests/test_materials.py`、`backend/tests/test_review.py`、`backend/tests/test_api_keys.py`。
 
-最后核对时间：2026-12-31
+最后核对时间：2027-01-01
 
 | 路径 | 职责 | 关键方法 | 关键词 | 关联 ID |
 |------|------|----------|--------|---------|
@@ -56,7 +58,7 @@ REQ-031：MaterialVideo 独立关联视频，xhs_note 的 _video_url 与 safe_vi
 | `backend/app/routers/auth.py` | 登录、登出、当前用户 | - | 登录 会话 | REQ-001 |
 | `backend/app/routers/dashboard.py` | 概览统计 | `_alerts` | 概览 看板 | REQ-001 |
 | `backend/app/routers/meta.py` | 渠道、标签、权限点 | - | 元数据 渠道 | REQ-001 |
-| `backend/app/routers/materials.py` | 素材库，出参带审核入库来源与原始封面 coverUrl（string/null）；列表、详情、新建和收藏共用序列化；拆解任务按需返回阶段 `stage` | `DEFAULT_SIZE` `SORT_ORDERS` `_material_out` `_task_out` | 素材库 来源字段 封面 拆解阶段 | REQ-001 REQ-013 REQ-018 REQ-037 |
+| `backend/app/routers/materials.py` | 素材库，出参带审核入库来源与原始封面 coverUrl（string/null）；列表、详情、新建和收藏共用序列化；拆解任务按需返回阶段 `stage`；REQ-038 起可删除拆解结果（只删结果、用时与失败任务记录） | `DEFAULT_SIZE` `SORT_ORDERS` `_material_out` `_task_out` `delete_breakdown` | 素材库 来源字段 封面 拆解阶段 拆解结果删除 | REQ-001 REQ-013 REQ-018 REQ-037 REQ-038 |
 | `backend/app/routers/tools.py` | 工具管理；拒绝评论绑定/启用/探测，历史读取与停用保留；`GET /tools/logs` 读取调用日志 | `ToolCreate` `ToolUpdate` `ToolConfigIn` `_tool_out` `_validate_binding` `list_tool_logs` | 工具管理 渠道绑定 内容类型 调用日志 | REQ-001 REQ-008 REQ-012 REQ-020 REQ-036 |
 | `backend/app/routers/collect.py` | 批次创建、列表、详情；暂停/继续与 worker 共用单批控制锁，刷新旧会话防覆盖计数；诊断白名单排除内部检查点和模型密文，旧数据 null；评论工具建批与评论批次续采在落库/启动线程前返回 400；失败批次删除连带清理任务与审核项、保留已入库素材 | `BATCH_STATUSES` `BatchIn` `_channel_out` `diagnostics_out` `batch_out` `default_conds` `launch_batch` `collect_schema` `create_batch` `list_batches` `batch_detail` `pause_batch` `resume_batch` `delete_batch` | 采集向导 查询条件 批次 诊断 暂停继续 评论拒绝 批次删除 | REQ-008 REQ-013 BUG-007 REQ-020 REQ-021 |
 | `backend/app/routers/presets.py` | 条件预设；新增/改为评论及历史评论执行拒绝，工具必须与 scope 一致、不跨类型回退；REQ-025 起 `filters.limit` 存每次采集条数（1–200，新建缺省 20），执行时作为批次条数上限且不写入批次 `filters` | `SCOPES` `FILTER_KEYS` `DEFAULT_LIMIT` `PresetIn` `preset_out` `_filter_out` `_limit_out` `_stored_limit` `_create_filters` `_check_channels` `_pick_tool` `list_presets` `create_preset` `update_preset` `delete_preset` `run_preset` | 条件预设 预设执行 每次采集条数 | REQ-013 REQ-020 REQ-025 |

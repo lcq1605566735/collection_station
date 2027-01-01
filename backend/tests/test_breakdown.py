@@ -9,7 +9,8 @@ from app.core.breakdown import generate, recover_tasks
 from app.core.responses import ApiError
 from app.core.security import encrypt_secret
 from app.models.material import (
-    Material, MaterialBreakdown, MaterialBreakdownTask, MaterialComment, MaterialMedia, MaterialSummary, MaterialVideo,
+    BreakdownTiming, Material, MaterialBreakdown, MaterialBreakdownTask, MaterialComment, MaterialMedia, MaterialSummary,
+    MaterialTemplate, MaterialVideo,
 )
 from app.models.model import BreakdownSetting, Model
 
@@ -306,6 +307,59 @@ def test_delete_template(client, db, auth_headers, viewer_headers, chat):
     assert data["tplId"] is None and data["fields"] == FIELDS
     rebuilt = client.post(path + "/template", headers=auth_headers).json()["data"]
     assert rebuilt["materialId"] == mid and rebuilt["status"] == "draft"
+
+
+def test_delete_breakdown(client, db, auth_headers, viewer_headers, chat, no_video_job):
+    mid = db.scalar(select(Material.id))
+    material = db.get(Material, mid)
+    material.video = MaterialVideo(video_url=None)
+    db.commit()
+    path = f"{MATERIALS}/{mid}"
+    url = path + "/breakdown"
+    assert client.delete(url).status_code == 401
+    assert client.delete(url, headers=viewer_headers).status_code == 403
+    assert client.delete(f"{MATERIALS}/999999/breakdown", headers=auth_headers).status_code == 404
+    assert client.delete(url, headers=auth_headers).status_code == 404
+    client.headers.update(auth_headers)
+    video = dict(VIDEO, segments=["提问", "铺垫", "证据不足"])
+    chat.return_value = reply(json.dumps(video))
+    result = submit(client, url, duration=11.2)
+    assert result["fields"] == video and result["timing"]["completedAt"] and result["task"] is None
+    template = client.post(path + "/template").json()["data"]
+    chat.return_value = reply("一句总结。")
+    assert client.post(path + "/summary").json()["data"] == {"aiSummary": "一句总结。"}
+    assert client.get(MATERIALS + "?decomposition=done").json()["data"]["total"] == 1
+    # 拆解中不可删除，结果原样保留；失败任务记录随结果一并删除
+    db.add(MaterialBreakdownTask(material_id=mid, status="running"))
+    db.commit()
+    assert client.delete(url).status_code == 409
+    assert db.get(MaterialBreakdown, mid) is not None
+    task = db.get(MaterialBreakdownTask, mid)
+    task.status, task.error = "failed", "模型失败"
+    db.commit()
+    response = client.delete(url)
+    assert response.status_code == 200 and response.json()["data"] is None
+    db.expire_all()
+    assert db.get(MaterialBreakdown, mid) is None
+    assert db.get(BreakdownTiming, mid) is None
+    assert db.get(MaterialBreakdownTask, mid) is None
+    # 素材、模板、总结与视频记录保留，素材回到待拆解
+    assert db.get(Material, mid) is not None and db.get(MaterialVideo, mid) is not None
+    assert db.get(MaterialTemplate, template["id"]).material_id == mid
+    assert db.get(MaterialSummary, mid).text == "一句总结。"
+    assert client.delete(url).status_code == 404
+    assert client.get(url).json()["data"] == {
+        "fields": None, "clips": None, "tplId": template["id"], "aiSummary": "一句总结。", "task": None,
+    }
+    assert client.get(MATERIALS + "?decomposition=done").json()["data"]["total"] == 0
+    pending = client.get(MATERIALS + "?decomposition=pending&size=50").json()["data"]
+    assert pending["total"] == 10 and mid in [item["id"] for item in pending["items"]]
+    # 删除后可重新拆解
+    chat.return_value = reply(json.dumps(video))
+    again = submit(client, url, duration=11.2)
+    assert again["fields"] == video and again["task"] is None
+    assert client.get(MATERIALS + "?decomposition=done").json()["data"]["total"] == 1
+    assert chat.call_count == 3
 
 
 def test_permissions_and_unconfigured(client, db, viewer_headers, auth_headers):

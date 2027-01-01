@@ -255,6 +255,24 @@ def create_breakdown(material_id: int, body: BreakdownRequest, background: Backg
     return ok(_breakdown_out(material))
 
 
+@router.delete("/materials/{material_id}/breakdown")
+def delete_breakdown(material_id: int, db: Session = Depends(get_db),
+                     _: User = Depends(require_perm("library.write"))) -> dict:
+    # @doc REQ-038 R3：只删拆解结果、用时与失败任务记录，素材、模板、总结与视频记录保留
+    _get_material(db, material_id)
+    task = db.get(MaterialBreakdownTask, material_id, with_for_update=True)
+    if task and task.status == "running":
+        fail("正在拆解中，请等待完成后再删除", status=409)
+    result = db.get(MaterialBreakdown, material_id, with_for_update=True)
+    if not result:
+        fail("拆解结果不存在", status=404)
+    db.delete(result)
+    if task:
+        db.delete(task)
+    db.commit()
+    return ok(None)
+
+
 @router.post("/materials/{material_id}/summary")
 def create_summary(material_id: int, db: Session = Depends(get_db),
                    _: User = Depends(require_perm("library.write"))) -> dict:
